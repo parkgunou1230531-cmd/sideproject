@@ -10,5 +10,13 @@
   <hr>
   <p style="white-space: pre-wrap">{{ post.content }}</p>
   <hr>
+   {% if session.user_id == post.user_id %}
+     <a href="/posts/{{ post.id }}/edit">수정</a>
+     <form method="post" action="/posts/{{ post.id }}/delete" style="display:inline"
+           onsubmit="return confirm('정말 삭제하시겠습니까?')">
+       <button type="submit">삭제</button>
+     </form>
+    |
+  {% endif %}
   <a href="/posts">목록으로</a>
 {% endblock %}

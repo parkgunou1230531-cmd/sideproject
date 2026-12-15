@@ -162,3 +162,54 @@ def post_list():
 
     total_pages = max(1, (total + per_page - 1) // per_page)  # 전체 페이지 수 (올림)
     return render_template("post_list.html", posts=posts, page=page, total_pages=total_pages)
+
+
+@app.route("/posts/<int:post_id>/edit", methods=["GET", "POST"])
+@login_required
+def post_edit(post_id):
+    with get_conn() as conn:
+        post = conn.execute(
+            "SELECT id, user_id, title, content FROM posts WHERE id = %s", (post_id,)
+        ).fetchone()
+
+    if post is None:
+        abort(404)
+    if post["user_id"] != session["user_id"]:
+        abort(403)  # 주인이 아니면 금지!
+
+    errors = {}
+    form = post  # 처음엔 원래 글 내용을 칸에 채워 줘요
+
+    if request.method == "POST":
+        form = request.form
+        title = form["title"].strip()
+        content = form["content"].strip()
+
+        if not (1 <= len(title) <= 100):
+            errors["title"] = "제목은 1~100자로 입력해 주세요."
+        if len(content) < 1:
+            errors["content"] = "내용을 입력해 주세요."
+
+        if not errors:
+            with get_conn() as conn:
+                conn.execute(
+                    "UPDATE posts SET title = %s, content = %s WHERE id = %s",
+                    (title, content, post_id),
+                )
+            return redirect(f"/posts/{post_id}")
+
+    return render_template("post_form.html", errors=errors, form=form, heading="글 수정")
+
+
+@app.route("/posts/<int:post_id>/delete", methods=["POST"])
+@login_required
+def post_delete(post_id):
+    with get_conn() as conn:
+        post = conn.execute("SELECT user_id FROM posts WHERE id = %s", (post_id,)).fetchone()
+        if post is None:
+            abort(404)
+        if post["user_id"] != session["user_id"]:
+            abort(403)
+        conn.execute("DELETE FROM posts WHERE id = %s", (post_id,))
+
+    return redirect("/posts")
