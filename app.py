@@ -1,11 +1,13 @@
+import os
 import re
 
-from flask import Flask, render_template, request
-from werkzeug.security import generate_password_hash
+from flask import Flask, redirect, render_template, request, session
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from db import get_conn
 
 app = Flask(__name__)
+app.secret_key = os.environ["SECRET_KEY"]  # 세션 출입증에 찍는 도장
 
 
 @app.route("/")
@@ -51,6 +53,34 @@ def signup():
                         "INSERT INTO users (username, password, nickname) VALUES (%s, %s, %s)",
                         (username, generate_password_hash(password), nickname),
                     )
-                    return "가입 완료! DB를 확인해 보세요"
+                    return redirect("/login")
 
     return render_template("signup.html", errors=errors, form=form)
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    error = None
+
+    if request.method == "POST":
+        username = request.form["username"]
+        password = request.form["password"]
+
+        with get_conn() as conn:
+            user = conn.execute(
+                "SELECT id, password, nickname FROM users WHERE username = %s",
+                (username,),
+            ).fetchone()
+
+        # user = (id, 해시된 비밀번호, 닉네임)  또는  None
+        if user and check_password_hash(user[1], password):
+            session["user_id"] = user[0]
+            session["nickname"] = user[2]
+            return redirect("/")
+
+        error = "아이디 또는 비밀번호가 올바르지 않습니다."
+
+    return render_template("login.html", error=error)
+@app.route("/logout")
+def logout():
+    session.clear()   # 출입증 내용 전부 지우기
+    return redirect("/")

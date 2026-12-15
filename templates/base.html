@@ -11,7 +11,11 @@
     <a href="/posts">게시판</a> |
     <a href="/todos">투두</a> |
     <a href="/chat">챗봇</a> |
-    <a href="/login">로그인</a>
+        {% if session.user_id %}
+      <a href="/logout">로그아웃</a> ({{ session.nickname }}님)
+    {% else %}
+      <a href="/login">로그인</a>
+    {% endif %}
   </nav>
   <hr>
 
