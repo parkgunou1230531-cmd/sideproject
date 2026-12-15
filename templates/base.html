@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>사이드 프로젝트</title>
+</head>
+<body>
+  <!-- 모든 페이지 위쪽에 들어가는 네비게이션 바 -->
+  <nav>
+    <a href="/">홈</a> |
+    <a href="/posts">게시판</a> |
+    <a href="/todos">투두</a> |
+    <a href="/chat">챗봇</a> |
+    <a href="/login">로그인</a>
+  </nav>
+  <hr>
+
+  {% block content %}{% endblock %}
+</body>
+</html>
