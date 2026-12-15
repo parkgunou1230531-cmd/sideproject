@@ -101,3 +101,16 @@ button:hover {
 .danger:hover {
   background: #dc2626;   /* 마우스 올리면 더 진한 빨강 */
 }
+/* 버튼처럼 보이는 링크 */
+.btn {
+  display: inline-block;       /* 링크에도 위아래 여백이 먹히게 */
+  background: #0ea5e9;
+  color: white;
+  padding: 8px 18px;
+  border-radius: 6px;
+  text-decoration: none;       /* 밑줄 없애기 */
+}
+
+.btn:hover {
+  background: #0284c7;
+}

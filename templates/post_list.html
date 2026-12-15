@@ -4,7 +4,7 @@
   <h1>게시판</h1>
 
   {% if session.user_id %}
-    <p><a href="/posts/new">✏️ 글쓰기</a></p>
+    <p><a href="/posts/new" class="btn">✏️ 글쓰기</a></p>
   {% endif %}
 
   {% if posts %}
