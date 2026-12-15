@@ -1,3 +1,4 @@
+from datetime import timedelta
 import os
 import re
 from functools import wraps
@@ -8,6 +9,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from db import get_conn
 
 app = Flask(__name__)
+app.permanent_session_lifetime = timedelta(days=7)  # 로그인 상태 유지 기간
 app.secret_key = os.environ["SECRET_KEY"]  # 세션 출입증에 찍는 도장
 
 def login_required(view):
@@ -85,6 +87,7 @@ def login():
         if user and check_password_hash(user["password"], password):
             session["user_id"] = user["id"]
             session["nickname"] = user["nickname"]
+            session.permanent = "remember" in request.form
             return redirect("/")
 
         error = "아이디 또는 비밀번호가 올바르지 않습니다."
