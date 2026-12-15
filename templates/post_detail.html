@@ -14,7 +14,7 @@
      <a href="/posts/{{ post.id }}/edit">수정</a>
      <form method="post" action="/posts/{{ post.id }}/delete" style="display:inline"
            onsubmit="return confirm('정말 삭제하시겠습니까?')">
-       <button type="submit">삭제</button>
+            <button type="submit" class="danger">삭제</button>
      </form>
     |
   {% endif %}

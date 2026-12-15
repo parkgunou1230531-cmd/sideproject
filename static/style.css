@@ -93,3 +93,11 @@ button {
 button:hover {
   background: #0284c7;         /* 마우스 올리면 조금 진하게 */
 }
+/* 위험한 버튼 (삭제) */
+.danger {
+  background: #ef4444;   /* 빨강 */
+}
+
+.danger:hover {
+  background: #dc2626;   /* 마우스 올리면 더 진한 빨강 */
+}
