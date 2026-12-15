@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+
+{% block content %}
+  <h1>{{ post.title }}</h1>
+  <p>
+    작성자: {{ post.nickname }} |
+    작성일: {{ post.created_at.strftime("%Y-%m-%d %H:%M") }} |
+    조회수: {{ post.views }}
+  </p>
+  <hr>
+  <p style="white-space: pre-wrap">{{ post.content }}</p>
+  <hr>
+  <a href="/posts">목록으로</a>
+{% endblock %}

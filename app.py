@@ -1,13 +1,23 @@
 import os
 import re
+from functools import wraps
 
-from flask import Flask, redirect, render_template, request, session
+from flask import Flask, abort, redirect, render_template, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from db import get_conn
 
 app = Flask(__name__)
 app.secret_key = os.environ["SECRET_KEY"]  # 세션 출입증에 찍는 도장
+
+def login_required(view):
+    """로그인 안 한 사람은 로그인 화면으로 보내는 문지기"""
+    @wraps(view)
+    def wrapper(*args, **kwargs):
+        if "user_id" not in session:
+            return redirect("/login")
+        return view(*args, **kwargs)
+    return wrapper
 
 
 @app.route("/")
@@ -72,9 +82,9 @@ def login():
             ).fetchone()
 
         # user = (id, 해시된 비밀번호, 닉네임)  또는  None
-        if user and check_password_hash(user[1], password):
-            session["user_id"] = user[0]
-            session["nickname"] = user[2]
+        if user and check_password_hash(user["password"], password):
+            session["user_id"] = user["id"]
+            session["nickname"] = user["nickname"]
             return redirect("/")
 
         error = "아이디 또는 비밀번호가 올바르지 않습니다."
@@ -84,3 +94,50 @@ def login():
 def logout():
     session.clear()   # 출입증 내용 전부 지우기
     return redirect("/")
+@app.route("/posts/new", methods=["GET", "POST"])
+@login_required
+def post_new():
+    errors = {}
+    form = {}
+
+    if request.method == "POST":
+        form = request.form
+        title = form["title"].strip()
+        content = form["content"].strip()
+
+        if not (1 <= len(title) <= 100):
+            errors["title"] = "제목은 1~100자로 입력해 주세요."
+        if len(content) < 1:
+            errors["content"] = "내용을 입력해 주세요."
+
+        if not errors:
+            with get_conn() as conn:
+                post = conn.execute(
+                    "INSERT INTO posts (user_id, title, content) VALUES (%s, %s, %s) RETURNING id",
+                    (session["user_id"], title, content),
+                ).fetchone()
+            return redirect(f"/posts/{post['id']}")
+
+    return render_template("post_form.html", errors=errors, form=form)
+
+@app.route("/posts/<int:post_id>")
+def post_detail(post_id):
+    with get_conn() as conn:
+        # 조회수 +1
+        conn.execute("UPDATE posts SET views = views + 1 WHERE id = %s", (post_id,))
+
+        # 글 + 작성자 닉네임 가져오기 (JOIN!)
+        post = conn.execute(
+            """
+            SELECT posts.id, posts.title, posts.content, posts.views,
+                   posts.created_at, posts.user_id, users.nickname
+            FROM posts JOIN users ON posts.user_id = users.id
+            WHERE posts.id = %s
+            """,
+            (post_id,),
+        ).fetchone()
+
+    if post is None:
+        abort(404)
+
+    return render_template("post_detail.html", post=post)
