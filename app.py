@@ -141,3 +141,24 @@ def post_detail(post_id):
         abort(404)
 
     return render_template("post_detail.html", post=post)
+@app.route("/posts")
+def post_list():
+    page = request.args.get("page", 1, type=int)  # 주소의 ?page=2 → 2 (없으면 1)
+    if page < 1:
+        page = 1
+    per_page = 10
+
+    with get_conn() as conn:
+        total = conn.execute("SELECT COUNT(*) AS cnt FROM posts").fetchone()["cnt"]
+        posts = conn.execute(
+            """
+            SELECT posts.id, posts.title, posts.created_at, users.nickname
+            FROM posts JOIN users ON posts.user_id = users.id
+            ORDER BY posts.id DESC
+            LIMIT %s OFFSET %s
+            """,
+            (per_page, (page - 1) * per_page),
+        ).fetchall()
+
+    total_pages = max(1, (total + per_page - 1) // per_page)  # 전체 페이지 수 (올림)
+    return render_template("post_list.html", posts=posts, page=page, total_pages=total_pages)
