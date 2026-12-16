@@ -77,7 +77,7 @@ def signup():
     if request.method == "POST":
         form = request.form
         # .get(칸, ""): 칸이 아예 없이 와도 500 대신 빈 값으로 검사
-        username = form.get("username", "").strip().lower()  # 앞뒤 공백 빼고, 대소문자 구분 없이
+        username = form.get("username", "")                  # 아이디는 쓴 그대로 (공백이 있으면 아래 검사에서 거절)
         password = form.get("password", "")                  # 비밀번호는 공백도 글자라서 그대로
         password_confirm = form.get("password_confirm", "")
         nickname = form.get("nickname", "").strip()          # 공백만 있는 닉네임 막기
@@ -97,8 +97,9 @@ def signup():
         if not errors:
             with get_conn() as conn:
                 # 1) 같은 아이디가 이미 있는지 확인
+                #    대소문자만 다른 아이디(Test1234 / test1234)도 사칭 방지를 위해 '이미 있음'으로 봄
                 exists = conn.execute(
-                    "SELECT id FROM users WHERE lower(username) = %s", (username,)
+                    "SELECT id FROM users WHERE lower(username) = lower(%s)", (username,)
                 ).fetchone()
 
                 if exists:
@@ -127,12 +128,12 @@ def login():
     username = ""
 
     if request.method == "POST":
-        username = request.form.get("username", "").strip().lower()
+        username = request.form.get("username", "")   # 쓴 그대로: 대소문자·공백까지 정확히 같아야 로그인
         password = request.form.get("password", "")
 
         with get_conn() as conn:
             user = conn.execute(
-                "SELECT id, password, nickname FROM users WHERE lower(username) = %s",
+                "SELECT id, password, nickname FROM users WHERE username = %s",
                 (username,),
             ).fetchone()
 
