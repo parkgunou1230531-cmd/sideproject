@@ -239,6 +239,7 @@ def todo_page():
 
         # 필터: 주소의 ?filter=... (없으면 all)
     status = request.args.get("filter", "all")
+    edit_id = request.args.get("edit", type=int)   # ?edit=3 → 3 (없으면 None)
     sql = "SELECT id, content, is_done FROM todos WHERE user_id = %s"
     if status == "active":
         sql += " AND is_done = FALSE"
@@ -255,7 +256,8 @@ def todo_page():
         ).fetchone()["cnt"]
 
     return render_template(
-        "todos.html", todos=todos, remaining=remaining, error=error, status=status
+        "todos.html", todos=todos, remaining=remaining, error=error, status=status,
+        edit_id=edit_id,
     )
 @app.route("/todos/<int:todo_id>/toggle", methods=["POST"])
 @login_required
@@ -277,3 +279,15 @@ def todo_delete(todo_id):
             (todo_id, session["user_id"]),
         )
     return redirect(request.referrer or "/todos")    
+
+@app.route("/todos/<int:todo_id>/edit", methods=["POST"])
+@login_required
+def todo_edit(todo_id):
+    content = request.form["content"].strip()
+    if 1 <= len(content) <= 200:
+        with get_conn() as conn:
+            conn.execute(
+                "UPDATE todos SET content = %s WHERE id = %s AND user_id = %s",
+                (content, todo_id, session["user_id"]),
+            )
+    return redirect("/todos")

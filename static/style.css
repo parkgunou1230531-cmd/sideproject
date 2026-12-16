@@ -161,3 +161,10 @@ form.inline {
   background: #0ea5e9;
   color: white;
 }
+/* 투두 수정 줄 */
+.todo-edit {
+  flex: 1;              /* 남는 공간 차지 */
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

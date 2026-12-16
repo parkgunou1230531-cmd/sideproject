@@ -23,7 +23,16 @@
           <form method="post" action="/todos/{{ todo.id }}/toggle" class="inline">
             <input type="checkbox" onchange="this.form.submit()" {{ 'checked' if todo.is_done }}>
           </form>
-          <span class="todo-text">{{ todo.content }}</span>
+                    {% if edit_id == todo.id %}
+            <form method="post" action="/todos/{{ todo.id }}/edit" class="inline todo-edit">
+              <input type="text" name="content" value="{{ todo.content }}" autofocus>
+              <button type="submit">저장</button>
+              <a href="/todos">취소</a>
+            </form>
+          {% else %}
+            <span class="todo-text">{{ todo.content }}</span>
+            <a href="/todos?edit={{ todo.id }}">수정</a>
+          {% endif %}
           <form method="post" action="/todos/{{ todo.id }}/delete" class="inline"
                 onsubmit="return confirm('삭제할까요?')">
             <button type="submit" class="danger">삭제</button>
