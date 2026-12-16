@@ -15,3 +15,12 @@ CREATE TABLE IF NOT EXISTS posts (
     views       INTEGER      NOT NULL DEFAULT 0,
     created_at  TIMESTAMP    NOT NULL DEFAULT NOW()
 );
+
+-- 할 일 테이블
+CREATE TABLE IF NOT EXISTS todos (
+    id          SERIAL PRIMARY KEY,
+    user_id     INTEGER      NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    content     VARCHAR(200) NOT NULL,
+    is_done     BOOLEAN      NOT NULL DEFAULT FALSE,
+    created_at  TIMESTAMP    NOT NULL DEFAULT NOW()
+);
