@@ -25,6 +25,7 @@ async function loadTodos() {
 
 // 실패했을 때 화면에 알려 주기
 function showError() {
+  remaining.textContent = "-";
   list.innerHTML = "<li>목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</li>";
 }
 
@@ -56,5 +57,50 @@ function render(todos, count) {
   }
 }
 
-// 4. 페이지가 열리면 바로 실행
+// 4. 할 일 추가하기 (J3)
+const addForm = document.querySelector("#add-form");
+const addInput = document.querySelector("#add-input");
+const addError = document.querySelector("#add-error");
+const addButton = addForm.querySelector("button");
+
+addForm.addEventListener("submit", async (event) => {
+  event.preventDefault();              // 폼이 페이지를 새로고침하지 못하게 막기
+  if (addButton.disabled) return;      // 아직 저장 중이면 또 보내지 않기 (연타 방지)
+
+  const content = addInput.value.trim();
+  if (content === "") {
+    addError.textContent = "할 일을 입력해 주세요.";
+    return;
+  }
+
+  addButton.disabled = true;           // 대답이 올 때까지 버튼 잠금
+  try {
+    const res = await fetch("/api/todos", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content: content }),
+    });
+    if (res.status === 401) {
+      location.href = "/login";
+      return;
+    }
+    const data = await res.json();
+    if (!res.ok) {                     // 400(빈칸·길이), 409(중복) → 서버가 준 메시지
+      addError.textContent = data.error;
+      return;
+    }
+    if (addInput.value.trim() === content) {
+      addInput.value = "";             // 성공: 입력칸 비우고 (기다리는 동안 새로 쓴 글은 지키기)
+    }
+    addError.textContent = "";         //       에러 문구 지우고
+    await loadTodos();                 //       목록 다시 그리기
+  } catch (err) {
+    addError.textContent = "추가하지 못했어요. 잠시 후 다시 시도해 주세요.";
+  } finally {
+    addButton.disabled = false;        // 성공이든 실패든 버튼 다시 풀기
+    addInput.focus();                  // 바로 이어서 입력할 수 있게
+  }
+});
+
+// 5. 페이지가 열리면 바로 실행
 loadTodos();

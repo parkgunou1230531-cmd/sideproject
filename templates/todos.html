@@ -3,11 +3,11 @@
 {% block content %}
   <h1>할 일 목록</h1>
 
-  <form method="post" class="todo-add">
-    <input type="text" name="content" placeholder="할 일을 입력하고 Enter" autofocus>
+  <form class="todo-add" id="add-form">
+  <input type="text" id="add-input" placeholder="할 일을 입력하고 Enter" maxlength="200" autofocus>
     <button type="submit">추가</button>
   </form>
-  {% if error %}<p style="color:red">{{ error }}</p>{% endif %}
+    <p id="add-error" style="color:red"></p>
 
   <p>남은 할 일 <strong id="remaining">-</strong>개</p>
     <p class="filters">
