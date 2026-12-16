@@ -9,38 +9,14 @@
   </form>
   {% if error %}<p style="color:red">{{ error }}</p>{% endif %}
 
-  <p>남은 할 일 <strong>{{ remaining }}</strong>개</p>
+  <p>남은 할 일 <strong id="remaining">-</strong>개</p>
     <p class="filters">
     <a href="/todos?filter=all" class="{{ 'active' if status == 'all' }}">전체</a>
     <a href="/todos?filter=active" class="{{ 'active' if status == 'active' }}">진행 중</a>
     <a href="/todos?filter=done" class="{{ 'active' if status == 'done' }}">완료</a>
   </p>
 
-  {% if todos %}
-    <ul class="todo-list">
-      {% for todo in todos %}
-                <li class="{{ 'done' if todo.is_done }}">
-          <form method="post" action="/todos/{{ todo.id }}/toggle" class="inline">
-            <input type="checkbox" onchange="this.form.submit()" {{ 'checked' if todo.is_done }}>
-          </form>
-                    {% if edit_id == todo.id %}
-            <form method="post" action="/todos/{{ todo.id }}/edit" class="inline todo-edit">
-              <input type="text" name="content" value="{{ todo.content }}" autofocus>
-              <button type="submit">저장</button>
-              <a href="/todos">취소</a>
-            </form>
-          {% else %}
-            <span class="todo-text">{{ todo.content }}</span>
-            <a href="/todos?edit={{ todo.id }}">수정</a>
-          {% endif %}
-          <form method="post" action="/todos/{{ todo.id }}/delete" class="inline"
-                onsubmit="return confirm('삭제할까요?')">
-            <button type="submit" class="danger">삭제</button>
-          </form>
-        </li>
-      {% endfor %}
-    </ul>
-  {% else %}
-    <p>아직 할 일이 없습니다. 위에 입력해서 추가해 보세요!</p>
-  {% endif %}
+    <ul class="todo-list" id="todo-list"></ul>
+
+  <script src="/static/todos.js"></script>
 {% endblock %}
