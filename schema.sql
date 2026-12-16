@@ -6,6 +6,9 @@ CREATE TABLE IF NOT EXISTS users (
     nickname    VARCHAR(10)  NOT NULL,
     created_at  TIMESTAMP    NOT NULL DEFAULT NOW()
 );
+-- 아이디는 대소문자만 다른 것도 같은 아이디로 봄 (Test1234 = test1234)
+CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower_key ON users (lower(username));
+
 -- 게시글 테이블
 CREATE TABLE IF NOT EXISTS posts (
     id          SERIAL PRIMARY KEY,

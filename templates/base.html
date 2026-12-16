@@ -12,8 +12,12 @@
     <a href="/posts">게시판</a> |
     <a href="/todos">투두</a> |
     <a href="/chat">챗봇</a> |
-        {% if session.user_id %}
-      <a href="/logout">로그아웃</a> ({{ session.nickname }}님)
+    {% if session.user_id %}
+      <!-- 로그아웃은 POST로 (다른 사이트가 링크로 몰래 로그아웃시키지 못하게) -->
+      <form method="post" action="/logout" class="nav-form">
+        <button type="submit" class="nav-link">로그아웃</button>
+      </form>
+      ({{ session.nickname }}님)
     {% else %}
       <a href="/login">로그인</a>
     {% endif %}

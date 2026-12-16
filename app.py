@@ -4,6 +4,7 @@ import re
 import time
 from functools import wraps
 
+import psycopg
 from flask import Flask, abort, jsonify, redirect, render_template, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -27,6 +28,19 @@ def logout_if_idle():
             session.clear()
         else:
             session["last_seen"] = now
+
+
+@app.before_request
+def logout_if_user_gone():
+    """출입증의 회원이 DB에 없으면 (DB를 새로 만들었을 때 등) 로그아웃시키기.
+    그냥 두면 글쓰기·할 일 추가에서 서버 에러(500)가 남"""
+    if "user_id" in session and request.endpoint != "static":
+        with get_conn() as conn:
+            user = conn.execute(
+                "SELECT 1 FROM users WHERE id = %s", (session["user_id"],)
+            ).fetchone()
+        if user is None:
+            session.clear()
 
 
 def login_required(view):
@@ -54,15 +68,19 @@ def home():
 
 @app.route("/signup", methods=["GET", "POST"])
 def signup():
+    if "user_id" in session:   # 이미 로그인했으면 가입 화면이 필요 없음
+        return redirect("/")
+
     errors = {}   # 에러를 담을 빈 상자 {"칸 이름": "메시지"}
     form = {}     # 사용자가 입력했던 값 (다시 채워 주려고)
 
     if request.method == "POST":
         form = request.form
-        username = form["username"]
-        password = form["password"]
-        password_confirm = form["password_confirm"]
-        nickname = form["nickname"]
+        # .get(칸, ""): 칸이 아예 없이 와도 500 대신 빈 값으로 검사
+        username = form.get("username", "").strip().lower()  # 앞뒤 공백 빼고, 대소문자 구분 없이
+        password = form.get("password", "")                  # 비밀번호는 공백도 글자라서 그대로
+        password_confirm = form.get("password_confirm", "")
+        nickname = form.get("nickname", "").strip()          # 공백만 있는 닉네임 막기
 
         if not re.fullmatch(r"[A-Za-z0-9]{4,20}", username):
             errors["username"] = "아이디는 영문/숫자 4~20자로 입력해 주세요."
@@ -80,32 +98,41 @@ def signup():
             with get_conn() as conn:
                 # 1) 같은 아이디가 이미 있는지 확인
                 exists = conn.execute(
-                    "SELECT id FROM users WHERE username = %s", (username,)
+                    "SELECT id FROM users WHERE lower(username) = %s", (username,)
                 ).fetchone()
 
                 if exists:
                     errors["username"] = "이미 사용 중인 아이디입니다."
                 else:
                     # 2) 비밀번호는 해시로 바꿔서 저장
-                    conn.execute(
-                        "INSERT INTO users (username, password, nickname) VALUES (%s, %s, %s)",
-                        (username, generate_password_hash(password), nickname),
-                    )
-                    return redirect("/login")
+                    try:
+                        conn.execute(
+                            "INSERT INTO users (username, password, nickname) VALUES (%s, %s, %s)",
+                            (username, generate_password_hash(password), nickname),
+                        )
+                    except psycopg.errors.UniqueViolation:
+                        # 위 검사와 저장 사이에 누가 같은 아이디로 먼저 가입한 경우 (동시에 가입)
+                        errors["username"] = "이미 사용 중인 아이디입니다."
+                    else:
+                        return redirect("/login")
 
     return render_template("signup.html", errors=errors, form=form)
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
+    if "user_id" in session:   # 이미 로그인했으면 로그인 화면이 필요 없음
+        return redirect("/")
+
     error = None
+    username = ""
 
     if request.method == "POST":
-        username = request.form["username"]
-        password = request.form["password"]
+        username = request.form.get("username", "").strip().lower()
+        password = request.form.get("password", "")
 
         with get_conn() as conn:
             user = conn.execute(
-                "SELECT id, password, nickname FROM users WHERE username = %s",
+                "SELECT id, password, nickname FROM users WHERE lower(username) = %s",
                 (username,),
             ).fetchone()
 
@@ -120,11 +147,15 @@ def login():
 
         error = "아이디 또는 비밀번호가 올바르지 않습니다."
 
-    return render_template("login.html", error=error)
-@app.route("/logout")
+    return render_template("login.html", error=error, username=username)
+
+
+@app.route("/logout", methods=["POST"])   # POST만: 다른 사이트의 링크·이미지로 몰래 로그아웃 못 시키게
 def logout():
     session.clear()   # 출입증 내용 전부 지우기
     return redirect("/")
+
+
 @app.route("/posts/new", methods=["GET", "POST"])
 @login_required
 def post_new():
@@ -133,8 +164,8 @@ def post_new():
 
     if request.method == "POST":
         form = request.form
-        title = form["title"].strip()
-        content = form["content"].strip()
+        title = form.get("title", "").strip()
+        content = form.get("content", "").strip()
 
         if not (1 <= len(title) <= 100):
             errors["title"] = "제목은 1~100자로 입력해 주세요."
@@ -153,9 +184,16 @@ def post_new():
 
 @app.route("/posts/<int:post_id>")
 def post_detail(post_id):
+    viewed = session.get("viewed", [])   # 이 브라우저에서 이미 본 글 번호들
     with get_conn() as conn:
-        # 조회수 +1
-        conn.execute("UPDATE posts SET views = views + 1 WHERE id = %s", (post_id,))
+        # 조회수 +1: 처음 볼 때만, 내 글은 빼고
+        if post_id not in viewed:
+            counted = conn.execute(
+                "UPDATE posts SET views = views + 1 WHERE id = %s AND user_id <> %s RETURNING id",
+                (post_id, session.get("user_id", 0)),
+            ).fetchone()
+            if counted:
+                session["viewed"] = (viewed + [post_id])[-100:]  # 출입증이 너무 커지지 않게 최근 100개만
 
         # 글 + 작성자 닉네임 가져오기 (JOIN!)
         post = conn.execute(
@@ -174,13 +212,17 @@ def post_detail(post_id):
     return render_template("post_detail.html", post=post)
 @app.route("/posts")
 def post_list():
-    page = request.args.get("page", 1, type=int)  # 주소의 ?page=2 → 2 (없으면 1)
-    if page < 1:
-        page = 1
     per_page = 10
+    page = request.args.get("page", 1, type=int)  # 주소의 ?page=2 → 2 (없으면·숫자가 아니면 1)
 
     with get_conn() as conn:
         total = conn.execute("SELECT COUNT(*) AS cnt FROM posts").fetchone()["cnt"]
+        total_pages = max(1, (total + per_page - 1) // per_page)  # 전체 페이지 수 (올림)
+
+        # 없는 페이지(0, -5, 999, 아주 큰 수)는 가까운 진짜 페이지 주소로 보내기
+        if page < 1 or page > total_pages:
+            return redirect(f"/posts?page={1 if page < 1 else total_pages}")
+
         posts = conn.execute(
             """
             SELECT posts.id, posts.title, posts.created_at, users.nickname
@@ -191,7 +233,6 @@ def post_list():
             (per_page, (page - 1) * per_page),
         ).fetchall()
 
-    total_pages = max(1, (total + per_page - 1) // per_page)  # 전체 페이지 수 (올림)
     return render_template("post_list.html", posts=posts, page=page, total_pages=total_pages)
 
 
@@ -213,8 +254,8 @@ def post_edit(post_id):
 
     if request.method == "POST":
         form = request.form
-        title = form["title"].strip()
-        content = form["content"].strip()
+        title = form.get("title", "").strip()
+        content = form.get("content", "").strip()
 
         if not (1 <= len(title) <= 100):
             errors["title"] = "제목은 1~100자로 입력해 주세요."
@@ -224,8 +265,8 @@ def post_edit(post_id):
         if not errors:
             with get_conn() as conn:
                 conn.execute(
-                    "UPDATE posts SET title = %s, content = %s WHERE id = %s",
-                    (title, content, post_id),
+                    "UPDATE posts SET title = %s, content = %s WHERE id = %s AND user_id = %s",
+                    (title, content, post_id, session["user_id"]),
                 )
             return redirect(f"/posts/{post_id}")
 
@@ -251,6 +292,13 @@ def post_delete(post_id):
 def todo_page():
     """투두 화면 틀만 보내기. 목록·추가·체크·수정·삭제는 static/todos.js가 /api/todos로 처리"""
     return render_template("todos.html")
+
+
+@app.route("/chat")
+@login_required
+def chat_page():
+    """챗봇 화면 (4단계에서 만들 예정, 지금은 안내만)"""
+    return render_template("chat.html")
 
 
 # ---------- 투두 API (JavaScript용, JSON으로 주고받기) ----------
@@ -381,3 +429,26 @@ def api_todo_delete(todo_id):
     if deleted is None:
         return jsonify({"error": "할 일을 찾을 수 없습니다."}), 404
     return jsonify({"ok": True})
+
+
+# ---------- 에러 화면 ----------
+ERROR_MESSAGES = {
+    400: ("잘못된 요청", "요청이 올바르지 않아요."),
+    403: ("권한 없음", "이 페이지에 접근할 권한이 없어요. 내가 쓴 글만 수정·삭제할 수 있어요."),
+    404: ("페이지 없음", "찾는 페이지가 없어요. 주소가 맞는지, 지워진 글은 아닌지 확인해 주세요."),
+    405: ("허용되지 않은 방법", "이 주소는 이런 방식으로 쓸 수 없어요."),
+    500: ("서버 오류", "서버에 문제가 생겼어요. 잠시 후 다시 시도해 주세요."),
+}
+
+
+@app.errorhandler(400)
+@app.errorhandler(403)
+@app.errorhandler(404)
+@app.errorhandler(405)
+@app.errorhandler(500)
+def show_error(error):
+    code = getattr(error, "code", 500)
+    title, message = ERROR_MESSAGES.get(code, ERROR_MESSAGES[500])
+    if request.path.startswith("/api/"):
+        return jsonify({"error": message}), code   # JavaScript는 JSON으로 받기
+    return render_template("error.html", code=code, title=title, message=message), code

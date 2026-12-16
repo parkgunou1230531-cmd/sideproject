@@ -178,3 +178,21 @@ form.inline {
   align-items: center;
   gap: 6px;
 }
+
+/* nav 안의 로그아웃 버튼을 다른 메뉴 링크처럼 보이게 */
+.nav-form {
+  display: inline;
+}
+
+.nav-link,
+.nav-link:hover {
+  background: none;
+  padding: 0;
+  margin: 0 6px;
+  font: inherit;
+  color: white;
+}
+
+.nav-link:hover {
+  text-decoration: underline;
+}
