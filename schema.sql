@@ -6,7 +6,8 @@ CREATE TABLE IF NOT EXISTS users (
     nickname    VARCHAR(10)  NOT NULL,
     created_at  TIMESTAMP    NOT NULL DEFAULT NOW()
 );
--- 아이디는 대소문자만 다른 것도 같은 아이디로 봄 (Test1234 = test1234)
+-- 가입 규칙: 대소문자만 다른 아이디는 새로 만들 수 없음 (test1234가 있으면 Test1234 가입 불가, 사칭 방지)
+-- 로그인은 별개: 가입한 아이디를 대소문자까지 정확히 써야 됨 (app.py login)
 CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower_key ON users (lower(username));
 
 -- 게시글 테이블
