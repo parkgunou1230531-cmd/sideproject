@@ -3,7 +3,7 @@ import os
 import re
 from functools import wraps
 
-from flask import Flask, abort, redirect, render_template, request, session
+from flask import Flask, abort, jsonify, redirect, render_template, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from db import get_conn
@@ -18,6 +18,15 @@ def login_required(view):
     def wrapper(*args, **kwargs):
         if "user_id" not in session:
             return redirect("/login")
+        return view(*args, **kwargs)
+    return wrapper
+
+def api_login_required(view):
+    """API용 문지기: 로그인 안 했으면 로그인 화면 대신 401 + JSON"""
+    @wraps(view)
+    def wrapper(*args, **kwargs):
+        if "user_id" not in session:
+            return jsonify({"error": "로그인이 필요합니다."}), 401
         return view(*args, **kwargs)
     return wrapper
 
@@ -291,3 +300,95 @@ def todo_edit(todo_id):
                 (content, todo_id, session["user_id"]),
             )
     return redirect("/todos")
+
+# ---------- 투두 API (JavaScript용, JSON으로 주고받기) ----------
+
+DUPLICATE_SQL = (
+    "SELECT 1 FROM todos "
+    "WHERE user_id = %s AND content = %s AND is_done = FALSE AND id <> %s"
+)
+@app.route("/api/todos")
+@api_login_required
+def api_todo_list():
+    user_id = session["user_id"]
+    status = request.args.get("filter", "all")
+    sql = "SELECT id, content, is_done FROM todos WHERE user_id = %s"
+    if status == "active":
+        sql += " AND is_done = FALSE"
+    elif status == "done":
+        sql += " AND is_done = TRUE"
+    sql += " ORDER BY id"
+
+    with get_conn() as conn:
+        todos = conn.execute(sql, (user_id,)).fetchall()
+        remaining = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM todos WHERE user_id = %s AND is_done = FALSE",
+            (user_id,),
+        ).fetchone()["cnt"]
+
+    return jsonify({"todos": todos, "remaining": remaining})
+
+
+@app.route("/api/todos", methods=["POST"])
+@api_login_required
+def api_todo_add():
+    data = request.get_json(silent=True) or {}
+    content = str(data.get("content", "")).strip()
+    if not (1 <= len(content) <= 200):
+        return jsonify({"error": "할 일을 1~200자로 입력해 주세요."}), 400
+
+    with get_conn() as conn:
+        if conn.execute(DUPLICATE_SQL, (session["user_id"], content, 0)).fetchone():
+            return jsonify({"error": "이미 같은 할 일이 있습니다."}), 409
+        todo = conn.execute(
+            "INSERT INTO todos (user_id, content) VALUES (%s, %s) RETURNING id, content, is_done",
+            (session["user_id"], content),
+        ).fetchone()
+
+    return jsonify({"todo": todo}), 201
+
+
+@app.route("/api/todos/<int:todo_id>", methods=["PATCH"])
+@api_login_required
+def api_todo_update(todo_id):
+    data = request.get_json(silent=True) or {}
+    user_id = session["user_id"]
+
+    with get_conn() as conn:
+        if "content" in data:
+            content = str(data["content"]).strip()
+            if not (1 <= len(content) <= 200):
+                return jsonify({"error": "할 일을 1~200자로 입력해 주세요."}), 400
+            if conn.execute(DUPLICATE_SQL, (user_id, content, todo_id)).fetchone():
+                return jsonify({"error": "이미 같은 할 일이 있습니다."}), 409
+            conn.execute(
+                "UPDATE todos SET content = %s WHERE id = %s AND user_id = %s",
+                (content, todo_id, user_id),
+            )
+        if "is_done" in data:
+            conn.execute(
+                "UPDATE todos SET is_done = %s WHERE id = %s AND user_id = %s",
+                (bool(data["is_done"]), todo_id, user_id),
+            )
+        todo = conn.execute(
+            "SELECT id, content, is_done FROM todos WHERE id = %s AND user_id = %s",
+            (todo_id, user_id),
+        ).fetchone()
+
+    if todo is None:
+        return jsonify({"error": "할 일을 찾을 수 없습니다."}), 404
+    return jsonify({"todo": todo})
+
+
+@app.route("/api/todos/<int:todo_id>", methods=["DELETE"])
+@api_login_required
+def api_todo_delete(todo_id):
+    with get_conn() as conn:
+        deleted = conn.execute(
+            "DELETE FROM todos WHERE id = %s AND user_id = %s RETURNING id",
+            (todo_id, session["user_id"]),
+        ).fetchone()
+
+    if deleted is None:
+        return jsonify({"error": "할 일을 찾을 수 없습니다."}), 404
+    return jsonify({"ok": True})
