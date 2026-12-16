@@ -246,79 +246,12 @@ def post_delete(post_id):
     return redirect("/posts")
 
 
-@app.route("/todos", methods=["GET", "POST"])
+@app.route("/todos")
 @login_required
 def todo_page():
-    user_id = session["user_id"]
-    error = None
+    """투두 화면 틀만 보내기. 목록·추가·체크·수정·삭제는 static/todos.js가 /api/todos로 처리"""
+    return render_template("todos.html")
 
-    # 할 일 추가
-    if request.method == "POST":
-        content = request.form["content"].strip()
-        if not (1 <= len(content) <= 200):
-            error = "할 일을 1~200자로 입력해 주세요."
-        else:
-            with get_conn() as conn:
-                conn.execute(
-                    "INSERT INTO todos (user_id, content) VALUES (%s, %s)",
-                    (user_id, content),
-                )
-            return redirect(request.referrer or "/todos")
-
-        # 필터: 주소의 ?filter=... (없으면 all)
-    status = request.args.get("filter", "all")
-    edit_id = request.args.get("edit", type=int)   # ?edit=3 → 3 (없으면 None)
-    sql = "SELECT id, content, is_done FROM todos WHERE user_id = %s"
-    if status == "active":
-        sql += " AND is_done = FALSE"
-    elif status == "done":
-        sql += " AND is_done = TRUE"
-    sql += " ORDER BY id"
-
-    # 내 할 일 목록 + 남은 개수
-    with get_conn() as conn:
-        todos = conn.execute(sql, (user_id,)).fetchall()
-        remaining = conn.execute(
-            "SELECT COUNT(*) AS cnt FROM todos WHERE user_id = %s AND is_done = FALSE",
-            (user_id,),
-        ).fetchone()["cnt"]
-
-    return render_template(
-        "todos.html", todos=todos, remaining=remaining, error=error, status=status,
-        edit_id=edit_id,
-    )
-@app.route("/todos/<int:todo_id>/toggle", methods=["POST"])
-@login_required
-def todo_toggle(todo_id):
-    with get_conn() as conn:
-        conn.execute(
-            "UPDATE todos SET is_done = NOT is_done WHERE id = %s AND user_id = %s",
-            (todo_id, session["user_id"]),
-        )
-    return redirect(request.referrer or "/todos")
-
-
-@app.route("/todos/<int:todo_id>/delete", methods=["POST"])
-@login_required
-def todo_delete(todo_id):
-    with get_conn() as conn:
-        conn.execute(
-            "DELETE FROM todos WHERE id = %s AND user_id = %s",
-            (todo_id, session["user_id"]),
-        )
-    return redirect(request.referrer or "/todos")    
-
-@app.route("/todos/<int:todo_id>/edit", methods=["POST"])
-@login_required
-def todo_edit(todo_id):
-    content = request.form["content"].strip()
-    if 1 <= len(content) <= 200:
-        with get_conn() as conn:
-            conn.execute(
-                "UPDATE todos SET content = %s WHERE id = %s AND user_id = %s",
-                (content, todo_id, session["user_id"]),
-            )
-    return redirect("/todos")
 
 # ---------- 투두 API (JavaScript용, JSON으로 주고받기) ----------
 
