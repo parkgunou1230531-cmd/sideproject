@@ -114,3 +114,8 @@ button:hover {
 .btn:hover {
   background: #0284c7;
 }
+/* 투두 입력 줄 */
+.todo-add {
+  display: flex;      /* 안의 것들을 가로로 나란히 */
+  gap: 8px;           /* 사이 간격 */
+}

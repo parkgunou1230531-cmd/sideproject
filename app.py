@@ -216,3 +216,36 @@ def post_delete(post_id):
         conn.execute("DELETE FROM posts WHERE id = %s", (post_id,))
 
     return redirect("/posts")
+
+
+@app.route("/todos", methods=["GET", "POST"])
+@login_required
+def todo_page():
+    user_id = session["user_id"]
+    error = None
+
+    # 할 일 추가
+    if request.method == "POST":
+        content = request.form["content"].strip()
+        if not (1 <= len(content) <= 200):
+            error = "할 일을 1~200자로 입력해 주세요."
+        else:
+            with get_conn() as conn:
+                conn.execute(
+                    "INSERT INTO todos (user_id, content) VALUES (%s, %s)",
+                    (user_id, content),
+                )
+            return redirect("/todos")
+
+    # 내 할 일 목록 + 남은 개수
+    with get_conn() as conn:
+        todos = conn.execute(
+            "SELECT id, content, is_done FROM todos WHERE user_id = %s ORDER BY id",
+            (user_id,),
+        ).fetchall()
+        remaining = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM todos WHERE user_id = %s AND is_done = FALSE",
+            (user_id,),
+        ).fetchone()["cnt"]
+
+    return render_template("todos.html", todos=todos, remaining=remaining, error=error)
