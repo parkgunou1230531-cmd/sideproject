@@ -14,8 +14,42 @@ app = Flask(__name__)
 app.permanent_session_lifetime = timedelta(days=7)  # 로그인 상태 유지 기간
 app.secret_key = os.environ["SECRET_KEY"]  # 세션 출입증에 찍는 도장
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"  # 다른 사이트에서 보낸 POST에는 출입증을 안 붙임
+app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024  # 한 번에 받는 내용은 1MB까지 (거대한 글로 서버·DB 채우기 방지)
 
 IDLE_LIMIT = 30 * 60  # '로그인 상태 유지'를 안 했으면 30분 동안 안 쓰면 로그아웃
+
+
+def is_bad_text(value):
+    """DB에 저장할 수 없는 글자가 있으면 True
+    - NUL(\\x00): PostgreSQL 글자 칸에 못 넣음
+    - 짝 없는 서로게이트(\\ud800 등): UTF-8로 바꿀 수 없음 (JSON으로만 보낼 수 있음)
+    JSON 안쪽(사전·목록 속)까지 봄. 아주 깊은 JSON에도 터지지 않게 재귀 대신 '할 일 더미(stack)'로 하나씩 꺼내 보기"""
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            if "\x00" in item:
+                return True
+            try:
+                item.encode("utf-8")
+            except UnicodeEncodeError:
+                return True
+        elif isinstance(item, dict):
+            stack.extend(item.keys())
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+    return False
+
+
+@app.before_request
+def reject_bad_text():
+    """주소·폼·JSON에 저장할 수 없는 글자가 있으면 처리하기 전에 400 (그냥 두면 DB에서 500)"""
+    values = [v for _, vs in request.values.lists() for v in vs]
+    if request.is_json:
+        values.append(request.get_json(silent=True))
+    if any(is_bad_text(v) for v in values):
+        abort(400)
 
 
 @app.before_request
@@ -351,7 +385,7 @@ def api_todo_list():
             (user_id,),
         ).fetchone()
 
-    return jsonify({"todos": todos, **counts})    
+    return jsonify({"todos": todos, **counts})
 
 @app.route("/api/todos", methods=["POST"])
 @api_login_required
@@ -438,6 +472,7 @@ ERROR_MESSAGES = {
     403: ("권한 없음", "이 페이지에 접근할 권한이 없어요. 내가 쓴 글만 수정·삭제할 수 있어요."),
     404: ("페이지 없음", "찾는 페이지가 없어요. 주소가 맞는지, 지워진 글은 아닌지 확인해 주세요."),
     405: ("허용되지 않은 방법", "이 주소는 이런 방식으로 쓸 수 없어요."),
+    413: ("내용이 너무 큼", "보낸 내용이 너무 커요. 1MB보다 작게 보내 주세요."),
     500: ("서버 오류", "서버에 문제가 생겼어요. 잠시 후 다시 시도해 주세요."),
 }
 
@@ -446,6 +481,7 @@ ERROR_MESSAGES = {
 @app.errorhandler(403)
 @app.errorhandler(404)
 @app.errorhandler(405)
+@app.errorhandler(413)
 @app.errorhandler(500)
 def show_error(error):
     code = getattr(error, "code", 500)
