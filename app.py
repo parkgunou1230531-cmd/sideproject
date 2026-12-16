@@ -307,6 +307,25 @@ DUPLICATE_SQL = (
     "SELECT 1 FROM todos "
     "WHERE user_id = %s AND content = %s AND is_done = FALSE AND id <> %s"
 )
+
+# 같은 사람의 투두 저장은 한 번에 하나씩 (빠른 연속 클릭으로 중복이 생기지 않게)
+LOCK_SQL = "SELECT pg_advisory_xact_lock(1, %s)"
+
+
+def read_json():
+    """요청 본문(JSON)을 사전(dict)으로 꺼내기. 사전이 아니면 None"""
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else None
+
+
+def clean_content(value):
+    """할 일 내용 검사: 글자이고, 앞뒤 공백을 빼고 1~200자면 그 글자, 아니면 None"""
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    return value if 1 <= len(value) <= 200 else None
+
+
 @app.route("/api/todos")
 @api_login_required
 def api_todo_list():
@@ -332,17 +351,21 @@ def api_todo_list():
 @app.route("/api/todos", methods=["POST"])
 @api_login_required
 def api_todo_add():
-    data = request.get_json(silent=True) or {}
-    content = str(data.get("content", "")).strip()
-    if not (1 <= len(content) <= 200):
+    data = read_json()
+    if data is None:
+        return jsonify({"error": "잘못된 요청입니다."}), 400
+    content = clean_content(data.get("content"))
+    if content is None:
         return jsonify({"error": "할 일을 1~200자로 입력해 주세요."}), 400
+    user_id = session["user_id"]
 
     with get_conn() as conn:
-        if conn.execute(DUPLICATE_SQL, (session["user_id"], content, 0)).fetchone():
+        conn.execute(LOCK_SQL, (user_id,))
+        if conn.execute(DUPLICATE_SQL, (user_id, content, 0)).fetchone():
             return jsonify({"error": "이미 같은 할 일이 있습니다."}), 409
         todo = conn.execute(
             "INSERT INTO todos (user_id, content) VALUES (%s, %s) RETURNING id, content, is_done",
-            (session["user_id"], content),
+            (user_id, content),
         ).fetchone()
 
     return jsonify({"todo": todo}), 201
@@ -351,32 +374,42 @@ def api_todo_add():
 @app.route("/api/todos/<int:todo_id>", methods=["PATCH"])
 @api_login_required
 def api_todo_update(todo_id):
-    data = request.get_json(silent=True) or {}
+    data = read_json()
+    if data is None or ("content" not in data and "is_done" not in data):
+        return jsonify({"error": "잘못된 요청입니다."}), 400
     user_id = session["user_id"]
 
     with get_conn() as conn:
-        if "content" in data:
-            content = str(data["content"]).strip()
-            if not (1 <= len(content) <= 200):
-                return jsonify({"error": "할 일을 1~200자로 입력해 주세요."}), 400
-            if conn.execute(DUPLICATE_SQL, (user_id, content, todo_id)).fetchone():
-                return jsonify({"error": "이미 같은 할 일이 있습니다."}), 409
-            conn.execute(
-                "UPDATE todos SET content = %s WHERE id = %s AND user_id = %s",
-                (content, todo_id, user_id),
-            )
-        if "is_done" in data:
-            conn.execute(
-                "UPDATE todos SET is_done = %s WHERE id = %s AND user_id = %s",
-                (bool(data["is_done"]), todo_id, user_id),
-            )
+        conn.execute(LOCK_SQL, (user_id,))
         todo = conn.execute(
             "SELECT id, content, is_done FROM todos WHERE id = %s AND user_id = %s",
             (todo_id, user_id),
         ).fetchone()
+        if todo is None:
+            return jsonify({"error": "할 일을 찾을 수 없습니다."}), 404
 
-    if todo is None:
-        return jsonify({"error": "할 일을 찾을 수 없습니다."}), 404
+        # 바꿀 값만 바꾸고, 안 보낸 값은 원래 값 그대로
+        content = todo["content"]
+        is_done = todo["is_done"]
+        if "content" in data:
+            content = clean_content(data["content"])
+            if content is None:
+                return jsonify({"error": "할 일을 1~200자로 입력해 주세요."}), 400
+        if "is_done" in data:
+            if not isinstance(data["is_done"], bool):
+                return jsonify({"error": "is_done은 true 또는 false여야 합니다."}), 400
+            is_done = data["is_done"]
+
+        # 결과가 '진행 중'이면 같은 내용이 또 있는지 검사 (체크 해제할 때도!)
+        if not is_done and conn.execute(DUPLICATE_SQL, (user_id, content, todo_id)).fetchone():
+            return jsonify({"error": "이미 같은 할 일이 있습니다."}), 409
+
+        todo = conn.execute(
+            "UPDATE todos SET content = %s, is_done = %s WHERE id = %s AND user_id = %s "
+            "RETURNING id, content, is_done",
+            (content, is_done, todo_id, user_id),
+        ).fetchone()
+
     return jsonify({"todo": todo})
 
 
