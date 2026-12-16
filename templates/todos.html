@@ -15,7 +15,7 @@
     <a href="/todos?filter=active" class="{{ 'active' if status == 'active' }}">진행 중</a>
     <a href="/todos?filter=done" class="{{ 'active' if status == 'done' }}">완료</a>
   </p>
-
+    <p id="list-error" style="color:red"></p>
     <ul class="todo-list" id="todo-list"></ul>
 
   <script src="/static/todos.js"></script>

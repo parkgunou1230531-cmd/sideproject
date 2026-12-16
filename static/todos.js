@@ -3,6 +3,7 @@
 // 1. 화면에서 이름표(id)로 상자 찾아 두기
 const list = document.querySelector("#todo-list");
 const remaining = document.querySelector("#remaining");
+const listError = document.querySelector("#list-error");
 
 // 2. 서버에서 할 일 목록 받아 오기
 async function loadTodos() {
@@ -46,18 +47,53 @@ function render(todos, count) {
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
     checkbox.checked = todo.is_done;
-    checkbox.disabled = true;          // 아직 저장 기능이 없어서 잠가 둠 (J4에서 풀기)
+    checkbox.addEventListener("change", () => {
+      checkbox.disabled = true;        // 저장하는 동안 잠금 (연타 방지)
+      sendChange("PATCH", "/api/todos/" + todo.id, { is_done: checkbox.checked });
+    });
 
     const text = document.createElement("span");
     text.className = "todo-text";
     text.textContent = todo.content;
 
-    li.append(checkbox, text);
+    const deleteButton = document.createElement("button");
+    deleteButton.textContent = "삭제";
+    deleteButton.className = "danger";
+    deleteButton.addEventListener("click", () => {
+      if (!confirm("삭제할까요?")) return;
+      deleteButton.disabled = true;    // 두 번 눌리지 않게
+      sendChange("DELETE", "/api/todos/" + todo.id);
+    });
+
+    li.append(checkbox, text, deleteButton);
     list.append(li);
   }
 }
 
-// 4. 할 일 추가하기 (J3)
+// 4. 체크·삭제 내용을 서버에 보내기 (J4)
+async function sendChange(method, url, body) {
+  listError.textContent = "";
+  try {
+    const res = await fetch(url, {
+      method: method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (res.status === 401) {
+      location.href = "/login";
+      return;
+    }
+    if (!res.ok) {                     // 404(이미 지워짐), 409(중복) 등 → 서버 메시지
+      const data = await res.json();
+      listError.textContent = data.error;
+    }
+  } catch (err) {
+    listError.textContent = "저장하지 못했어요. 잠시 후 다시 시도해 주세요.";
+  }
+  await loadTodos();                   // 성공이든 실패든 서버 기준으로 다시 그리기
+}
+
+// 5. 할 일 추가하기 (J3)
 const addForm = document.querySelector("#add-form");
 const addInput = document.querySelector("#add-input");
 const addError = document.querySelector("#add-error");
@@ -93,6 +129,7 @@ addForm.addEventListener("submit", async (event) => {
       addInput.value = "";             // 성공: 입력칸 비우고 (기다리는 동안 새로 쓴 글은 지키기)
     }
     addError.textContent = "";         //       에러 문구 지우고
+    listError.textContent = "";
     await loadTodos();                 //       목록 다시 그리기
   } catch (err) {
     addError.textContent = "추가하지 못했어요. 잠시 후 다시 시도해 주세요.";
@@ -102,5 +139,5 @@ addForm.addEventListener("submit", async (event) => {
   }
 });
 
-// 5. 페이지가 열리면 바로 실행
+// 6. 페이지가 열리면 바로 실행
 loadTodos();
