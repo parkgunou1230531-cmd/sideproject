@@ -1,6 +1,7 @@
 from datetime import timedelta
 import os
 import re
+import time
 from functools import wraps
 
 from flask import Flask, abort, jsonify, redirect, render_template, request, session
@@ -11,6 +12,22 @@ from db import get_conn
 app = Flask(__name__)
 app.permanent_session_lifetime = timedelta(days=7)  # 로그인 상태 유지 기간
 app.secret_key = os.environ["SECRET_KEY"]  # 세션 출입증에 찍는 도장
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"  # 다른 사이트에서 보낸 POST에는 출입증을 안 붙임
+
+IDLE_LIMIT = 30 * 60  # '로그인 상태 유지'를 안 했으면 30분 동안 안 쓰면 로그아웃
+
+
+@app.before_request
+def logout_if_idle():
+    """'로그인 상태 유지'를 안 한 로그인은 오래 안 쓰면 서버가 로그아웃시키기
+    (브라우저가 출입증을 안 지우고 남겨 둬도 서버에서 막기 위해)"""
+    if "user_id" in session and not session.permanent:
+        now = time.time()
+        if now - session.get("last_seen", 0) > IDLE_LIMIT:
+            session.clear()
+        else:
+            session["last_seen"] = now
+
 
 def login_required(view):
     """로그인 안 한 사람은 로그인 화면으로 보내는 문지기"""
@@ -94,9 +111,11 @@ def login():
 
         # user = (id, 해시된 비밀번호, 닉네임)  또는  None
         if user and check_password_hash(user["password"], password):
+            session.clear()   # 전에 쓰던 출입증 내용(다른 계정 정보 등)은 비우고 새로
             session["user_id"] = user["id"]
             session["nickname"] = user["nickname"]
             session.permanent = "remember" in request.form
+            session["last_seen"] = time.time()
             return redirect("/")
 
         error = "아이디 또는 비밀번호가 올바르지 않습니다."
