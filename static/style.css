@@ -147,3 +147,17 @@ button:hover {
 form.inline {
   margin: 0;
 }
+/* 필터 버튼 */
+.filters a {
+  display: inline-block;
+  padding: 4px 14px;
+  margin-right: 4px;
+  border: 1px solid #0ea5e9;
+  border-radius: 999px;        /* 아주 둥글게 = 알약 모양 */
+  text-decoration: none;
+}
+
+.filters a.active {            /* 지금 고른 필터 */
+  background: #0ea5e9;
+  color: white;
+}

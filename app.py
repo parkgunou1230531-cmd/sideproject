@@ -235,20 +235,28 @@ def todo_page():
                     "INSERT INTO todos (user_id, content) VALUES (%s, %s)",
                     (user_id, content),
                 )
-            return redirect("/todos")
+            return redirect(request.referrer or "/todos")
+
+        # 필터: 주소의 ?filter=... (없으면 all)
+    status = request.args.get("filter", "all")
+    sql = "SELECT id, content, is_done FROM todos WHERE user_id = %s"
+    if status == "active":
+        sql += " AND is_done = FALSE"
+    elif status == "done":
+        sql += " AND is_done = TRUE"
+    sql += " ORDER BY id"
 
     # 내 할 일 목록 + 남은 개수
     with get_conn() as conn:
-        todos = conn.execute(
-            "SELECT id, content, is_done FROM todos WHERE user_id = %s ORDER BY id",
-            (user_id,),
-        ).fetchall()
+        todos = conn.execute(sql, (user_id,)).fetchall()
         remaining = conn.execute(
             "SELECT COUNT(*) AS cnt FROM todos WHERE user_id = %s AND is_done = FALSE",
             (user_id,),
         ).fetchone()["cnt"]
 
-    return render_template("todos.html", todos=todos, remaining=remaining, error=error)
+    return render_template(
+        "todos.html", todos=todos, remaining=remaining, error=error, status=status
+    )
 @app.route("/todos/<int:todo_id>/toggle", methods=["POST"])
 @login_required
 def todo_toggle(todo_id):
@@ -257,7 +265,7 @@ def todo_toggle(todo_id):
             "UPDATE todos SET is_done = NOT is_done WHERE id = %s AND user_id = %s",
             (todo_id, session["user_id"]),
         )
-    return redirect("/todos")
+    return redirect(request.referrer or "/todos")
 
 
 @app.route("/todos/<int:todo_id>/delete", methods=["POST"])
@@ -268,4 +276,4 @@ def todo_delete(todo_id):
             "DELETE FROM todos WHERE id = %s AND user_id = %s",
             (todo_id, session["user_id"]),
         )
-    return redirect("/todos")
+    return redirect(request.referrer or "/todos")    
