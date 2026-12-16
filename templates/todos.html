@@ -14,7 +14,16 @@
   {% if todos %}
     <ul class="todo-list">
       {% for todo in todos %}
-        <li>{{ todo.content }}</li>
+                <li class="{{ 'done' if todo.is_done }}">
+          <form method="post" action="/todos/{{ todo.id }}/toggle" class="inline">
+            <input type="checkbox" onchange="this.form.submit()" {{ 'checked' if todo.is_done }}>
+          </form>
+          <span class="todo-text">{{ todo.content }}</span>
+          <form method="post" action="/todos/{{ todo.id }}/delete" class="inline"
+                onsubmit="return confirm('삭제할까요?')">
+            <button type="submit" class="danger">삭제</button>
+          </form>
+        </li>
       {% endfor %}
     </ul>
   {% else %}

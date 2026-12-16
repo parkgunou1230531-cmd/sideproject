@@ -119,3 +119,31 @@ button:hover {
   display: flex;      /* 안의 것들을 가로로 나란히 */
   gap: 8px;           /* 사이 간격 */
 }
+/* 투두 목록 */
+.todo-list {
+  list-style: none;            /* 앞의 점(•) 없애기 */
+  padding: 0;
+}
+
+.todo-list li {
+  display: flex;
+  align-items: center;         /* 세로 가운데 정렬 */
+  gap: 8px;
+  background: white;
+  padding: 8px 12px;
+  border-radius: 6px;
+  margin-bottom: 6px;
+}
+
+.todo-text {
+  flex: 1;                     /* 남는 공간 다 차지 → 삭제 버튼이 오른쪽 끝으로 */
+}
+
+.done .todo-text {
+  text-decoration: line-through;   /* 줄 긋기 */
+  color: #9ca3af;                  /* 흐린 회색 */
+}
+
+form.inline {
+  margin: 0;
+}

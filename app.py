@@ -249,3 +249,23 @@ def todo_page():
         ).fetchone()["cnt"]
 
     return render_template("todos.html", todos=todos, remaining=remaining, error=error)
+@app.route("/todos/<int:todo_id>/toggle", methods=["POST"])
+@login_required
+def todo_toggle(todo_id):
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE todos SET is_done = NOT is_done WHERE id = %s AND user_id = %s",
+            (todo_id, session["user_id"]),
+        )
+    return redirect("/todos")
+
+
+@app.route("/todos/<int:todo_id>/delete", methods=["POST"])
+@login_required
+def todo_delete(todo_id):
+    with get_conn() as conn:
+        conn.execute(
+            "DELETE FROM todos WHERE id = %s AND user_id = %s",
+            (todo_id, session["user_id"]),
+        )
+    return redirect("/todos")
