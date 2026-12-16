@@ -88,6 +88,16 @@ button {
   border-radius: 6px;
   font-size: 15px;
   cursor: pointer;             /* 마우스 올리면 손가락 모양 */
+  white-space: nowrap;         /* 좁아져도 글자가 두 줄로 안 깨지게 */
+}
+
+/* 취소처럼 덜 중요한 버튼 (회색) */
+.secondary {
+  background: #94a3b8;
+}
+
+.secondary:hover {
+  background: #64748b;
 }
 
 button:hover {

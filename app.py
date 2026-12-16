@@ -340,13 +340,17 @@ def api_todo_list():
 
     with get_conn() as conn:
         todos = conn.execute(sql, (user_id,)).fetchall()
-        remaining = conn.execute(
-            "SELECT COUNT(*) AS cnt FROM todos WHERE user_id = %s AND is_done = FALSE",
+        counts = conn.execute(
+            """
+            SELECT COUNT(*) FILTER (WHERE is_done = FALSE) AS remaining,
+                   COUNT(*) FILTER (WHERE is_done = TRUE)  AS done,
+                   COUNT(*)                                AS total
+            FROM todos WHERE user_id = %s
+            """,
             (user_id,),
-        ).fetchone()["cnt"]
+        ).fetchone()
 
-    return jsonify({"todos": todos, "remaining": remaining})
-
+    return jsonify({"todos": todos, **counts})    
 
 @app.route("/api/todos", methods=["POST"])
 @api_login_required
