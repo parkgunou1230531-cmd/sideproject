@@ -2,6 +2,8 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8">
+  <!-- 휴대폰에서 화면을 컴퓨터 크기로 그린 뒤 줄이지 않고, 폰 너비에 맞춰 그리게 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>사이드 프로젝트</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
@@ -17,7 +19,7 @@
       <form method="post" action="/logout" class="nav-form">
         <button type="submit" class="nav-link">로그아웃</button>
       </form>
-      ({{ session.nickname }}님)
+      <span class="nav-user">({{ session.nickname }}님)</span>
     {% else %}
       <a href="/login">로그인</a>
     {% endif %}

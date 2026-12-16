@@ -196,3 +196,8 @@ form.inline {
 .nav-link:hover {
   text-decoration: underline;
 }
+
+/* nav의 "(닉네임님)"이 좁은 화면에서 중간에 끊기지 않게 */
+.nav-user {
+  white-space: nowrap;
+}
