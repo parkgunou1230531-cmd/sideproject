@@ -201,3 +201,24 @@ form.inline {
 .nav-user {
   white-space: nowrap;
 }
+
+
+/* 입력칸 아래 빨간 안내 문구 (회원가입) */
+.field-error {
+  display: block;              /* 칸 아래 줄에 표시 */
+  color: #dc2626;
+  font-size: 14px;
+}
+
+.field-error:empty {
+  display: none;               /* 문구가 없으면 자리도 차지하지 않기 */
+}
+
+/* 형식이 틀린 입력칸: 빨간 테두리 */
+input.invalid {
+  border-color: #dc2626;
+}
+
+input.invalid:focus {
+  outline-color: #dc2626;      /* 틀린 칸은 클릭해도 빨간 테두리 유지 */
+}

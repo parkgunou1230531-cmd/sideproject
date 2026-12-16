@@ -3,29 +3,32 @@
 {% block content %}
   <h1>회원가입</h1>
 
-  <form method="post">
+  <!-- novalidate: 브라우저 기본 말풍선 대신 우리가 만든 빨간 문구로 알려 주기 -->
+  <form method="post" id="signup-form" novalidate>
     <p>
-      <label>아이디</label><br>
-      <input type="text" name="username" value="{{ form.username }}" maxlength="20" placeholder="영문/숫자 4~20자">
-      {% if errors.username %}<br><span style="color:red">{{ errors.username }}</span>{% endif %}
+      <label for="username">아이디</label><br>
+      <input type="text" id="username" name="username" value="{{ form.username }}" maxlength="20" placeholder="영문/숫자 4~20자">
+      <span class="field-error" id="username-error">{{ errors.username }}</span>
     </p>
     <p>
-      <label>비밀번호</label><br>
-      <input type="password" name="password" autocomplete="new-password" placeholder="영문+숫자 포함 8자 이상">
-      {% if errors.password %}<br><span style="color:red">{{ errors.password }}</span>{% endif %}
+      <label for="password">비밀번호</label><br>
+      <input type="password" id="password" name="password" autocomplete="new-password" placeholder="영문+숫자 포함 8자 이상">
+      <span class="field-error" id="password-error">{{ errors.password }}</span>
     </p>
     <p>
-      <label>비밀번호 확인</label><br>
-      <input type="password" name="password_confirm" autocomplete="new-password">
-      {% if errors.password_confirm %}<br><span style="color:red">{{ errors.password_confirm }}</span>{% endif %}
+      <label for="password_confirm">비밀번호 확인</label><br>
+      <input type="password" id="password_confirm" name="password_confirm" autocomplete="new-password">
+      <span class="field-error" id="password_confirm-error">{{ errors.password_confirm }}</span>
     </p>
     <p>
-      <label>닉네임</label><br>
-      <input type="text" name="nickname" value="{{ form.nickname }}" maxlength="10" placeholder="2~10자">
-      {% if errors.nickname %}<br><span style="color:red">{{ errors.nickname }}</span>{% endif %}
+      <label for="nickname">닉네임</label><br>
+      <input type="text" id="nickname" name="nickname" value="{{ form.nickname }}" maxlength="10" placeholder="2~10자">
+      <span class="field-error" id="nickname-error">{{ errors.nickname }}</span>
     </p>
     <button type="submit">가입하기</button>
   </form>
 
   <p>이미 계정이 있나요? <a href="/login">로그인</a></p>
+
+  <script src="/static/signup.js"></script>
 {% endblock %}
