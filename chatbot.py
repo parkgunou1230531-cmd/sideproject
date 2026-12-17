@@ -1,6 +1,11 @@
-"""규칙 기반 챗봇: 메시지에 들어 있는 낱말을 보고 정해 둔 답을 고르기
-(C4에서 AI로 바꿀 때도 app.py는 그대로 두고 이 파일만 바꾸면 되게 따로 둠)"""
+"""챗봇의 두뇌
+- ai_reply(): Google Gemini AI에게 물어보기 (.env에 GEMINI_API_KEY가 있을 때)
+- rule_reply(): 키가 없을 때 쓰는 규칙 기반 봇 (낱말을 보고 정해 둔 답 고르기)"""
+import os
 from datetime import datetime, timedelta, timezone
+
+from google import genai
+from google.genai import types
 
 KST = timezone(timedelta(hours=9))   # 한국 시간 (서머타임이 없어서 항상 +9시간)
 WEEKDAYS = "월화수목금토일"
@@ -53,3 +58,73 @@ def rule_reply(message, nickname, todo_counts):
         return "천만에요! 또 물어봐 주세요."
 
     return "잘 모르겠어요. 😅 '도움말'이라고 써 보시면 제가 할 수 있는 걸 알려 드릴게요."
+
+
+# ---------- AI (Google Gemini) ----------
+
+DEFAULT_MODEL = "gemini-3.5-flash-lite"   # 빠르고 저렴한 모델 (.env의 GEMINI_MODEL로 바꿀 수 있음)
+AI_TIMEOUT_MS = 20_000                     # 20초 안에 답이 없으면 포기
+
+_client = None   # Gemini 연결은 한 번 만들어 두고 계속 씀
+
+
+def ai_enabled():
+    """API 키가 있으면 True
+    (모듈 맨 위가 아니라 함수 안에서 읽는 이유: app.py가 chatbot을 db보다 먼저 불러와서,
+     맨 위에서 읽으면 아직 .env를 안 읽은 때라 키가 없다고 나옴)"""
+    return bool(os.environ.get("GEMINI_API_KEY"))
+
+
+def get_client():
+    global _client
+    if _client is None:
+        _client = genai.Client(
+            api_key=os.environ["GEMINI_API_KEY"],
+            http_options=types.HttpOptions(timeout=AI_TIMEOUT_MS),
+        )
+    return _client
+
+
+def system_prompt(nickname, todo_counts):
+    """AI에게 주는 '역할 설명서'. 사용자는 볼 수 없고, AI만 읽음"""
+    now = datetime.now(KST)
+    return (
+        "너는 '사이드 프로젝트' 웹사이트의 친절한 챗봇이야. 한국어 존댓말(~요)로, 짧고 쉽게(5문장 이내) 대답해.\n"
+        "사용자를 부를 때는 닉네임 뒤에 '님'을 붙여.\n"
+        "마크다운(**, #, 표)은 쓰지 말고 일반 글로만 써. 필요하면 줄바꿈과 '·'로 목록을 만들어.\n"
+        f"지금 대화하는 사람의 닉네임: {nickname}\n"
+        f"지금 한국 시각: {now.year}년 {now.month}월 {now.day}일 "
+        f"{WEEKDAYS[now.weekday()]}요일 {now.hour}시 {now.minute}분\n"
+        f"이 사람의 할 일: 남은 것 {todo_counts['remaining']}개, 완료 {todo_counts['done']}개\n"
+        "이 사이트에는 게시판, 투두 리스트, 챗봇 메뉴가 있어."
+    )
+
+
+def ai_reply(history, nickname, todo_counts):
+    """최근 대화(history)를 AI에게 보내고 답을 받기. 실패하면 None
+    - history: [{"role": "user" 또는 "bot", "content": 글}, ...] 오래된 것부터, 마지막이 지금 보낸 말"""
+    # Gemini는 봇을 'model'이라고 부름
+    contents = [
+        types.Content(
+            role="user" if m["role"] == "user" else "model",
+            parts=[types.Part(text=m["content"])],
+        )
+        for m in history
+    ]
+    try:
+        response = get_client().models.generate_content(
+            model=os.environ.get("GEMINI_MODEL", DEFAULT_MODEL),
+            contents=contents,
+            config=types.GenerateContentConfig(
+                system_instruction=system_prompt(nickname, todo_counts),
+                max_output_tokens=800,   # 답이 너무 길어지지 않게 (= 요금도 아낌)
+            ),
+        )
+        text = (response.text or "").strip()
+    except Exception as err:
+        # 키가 틀림(400), 한도 초과(429), AI 서버 바쁨(503), 시간 초과, 인터넷 끊김 등 '무엇이든'
+        # (시간 초과는 Google 에러가 아닌 다른 종류라서 Exception으로 전부 잡아야 500이 안 남)
+        # 서버 터미널에만 기록 (에러 종류와 번호만, 키는 안 찍힘). flush: 바로 화면에 나오게
+        print("AI 호출 실패:", type(err).__name__, getattr(err, "code", ""), flush=True)
+        return None
+    return text or None   # 빈 답도 실패로

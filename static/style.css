@@ -298,3 +298,18 @@ input.invalid:focus {
   color: #dc2626;
   font-weight: bold;
 }
+
+/* 서버 답을 기다리는 동안의 임시 말풍선 */
+.chat-msg.pending {            /* 아직 저장 안 된 내 말: 흐리게 */
+  opacity: 0.6;
+}
+
+.chat-msg.typing {             /* 봇 '입력 중…': 회색 기울임 + 깜빡임 */
+  color: #64748b;
+  font-style: italic;
+  animation: blink 1.2s ease-in-out infinite;
+}
+
+@keyframes blink {             /* 흐려졌다 진해졌다 반복 */
+  50% { opacity: 0.4; }
+}

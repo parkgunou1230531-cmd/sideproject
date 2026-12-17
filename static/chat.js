@@ -26,6 +26,7 @@ function addMessage(role, text) {
   chatBox.append(bubble);
 
   chatBox.scrollTop = chatBox.scrollHeight;   // 새 메시지가 보이게 맨 아래로 스크롤
+  return bubble;                              // 나중에 지울 수 있게 돌려주기 (임시 말풍선용)
 }
 
 // 3. 글자 수 표시 (500자를 넘으면 빨갛게)
@@ -107,6 +108,17 @@ chatForm.addEventListener("submit", async (event) => {
   chatSend.disabled = true;
   chatSend.textContent = "보내는 중…";
   chatError.textContent = "";                 // 지난번 실패 문구 지우기 (성공했는데 에러가 남아 있지 않게)
+
+  // AI는 몇 초 걸리니까, 기다리는 동안 임시 말풍선 2개 (내 말은 흐리게 + 봇 '입력 중…')
+  // 진짜 저장된 말풍선이 오면 임시 것은 지움
+  const pendingUser = addMessage("user", text);
+  pendingUser.classList.add("pending");
+  const typing = addMessage("bot", "입력 중…");
+  typing.classList.add("typing");
+  chatInput.value = "";
+  updateCount();
+  let sent = false;                           // 저장까지 성공했는지
+
   try {
     const res = await fetch("/api/chat", {
       method: "POST",
@@ -120,17 +132,27 @@ chatForm.addEventListener("submit", async (event) => {
     const data = await res.json().catch(() => ({}));   // JSON이 아닌 답이 와도 멈추지 않게
     if (!res.ok) {
       chatError.textContent = data.error || RETRY_MESSAGE;   // 서버가 준 문구, 없으면 기본 문구
-      return;                                 // 실패하면 입력칸 글자는 그대로 (다시 보낼 수 있게)
+      return;                                 // 실패: 아래 finally에서 임시 말풍선을 지우고 쓴 글을 되돌림
     }
-    // 서버에 저장된 내 말 + 봇 답을 화면에 (저장에 성공한 것만 보여 줌)
+    // 임시 말풍선을 지우고, 서버에 저장된 내 말 + 봇 답을 화면에 (저장에 성공한 것만 남김)
+    pendingUser.remove();
+    typing.remove();
     for (const message of data.messages) {
       addMessage(message.role, message.content);
     }
-    chatInput.value = "";
-    updateCount();
+    sent = true;
   } catch (err) {
     chatError.textContent = RETRY_MESSAGE;
   } finally {                                 // 성공해도 실패해도 버튼 다시 풀기
+    if (!sent) {
+      // 실패: 임시 말풍선을 지우고, 쓴 글을 입력칸에 되돌려 놓기 (다시 보낼 수 있게)
+      pendingUser.remove();
+      typing.remove();
+      if (chatInput.value === "") {
+        chatInput.value = text;
+        updateCount();
+      }
+    }
     busy = false;
     chatSend.disabled = false;
     chatSend.textContent = "보내기";

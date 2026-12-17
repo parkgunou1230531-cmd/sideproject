@@ -8,7 +8,7 @@ import psycopg
 from flask import Flask, abort, jsonify, redirect, render_template, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from chatbot import rule_reply
+from chatbot import ai_enabled, ai_reply, rule_reply
 from db import get_conn
 
 app = Flask(__name__)
@@ -470,7 +470,9 @@ def api_todo_delete(todo_id):
 
 CHAT_MAX_LENGTH = 500   # 사용자 메시지 최대 글자 수
 CHAT_HISTORY = 100      # 화면에 불러오는 최근 대화 수
-
+AI_CONTEXT = 20         # AI에게 같이 보내는 최근 대화 수 (앞의 말을 기억하게, 너무 많으면 느리고 비쌈)
+CHAT_PER_MINUTE = 10    # 한 사람이 1분에 보낼 수 있는 메시지 수 (AI 무료 한도·요금 아끼기)
+AI_FAILED = "AI가 지금 대답하지 못했어요. 잠시 후 다시 시도해 주세요."
 
 @app.route("/api/chat")
 @api_login_required
@@ -496,7 +498,7 @@ def api_chat_list():
 @app.route("/api/chat", methods=["POST"])
 @api_login_required
 def api_chat_send():
-    """내 메시지 저장 → 봇 답 만들기 → 봇 답 저장 → 둘 다 돌려주기"""
+    """내 메시지 검사 → AI(또는 규칙 봇) 답 받기 → 내 말 + 봇 답 저장 → 둘 다 돌려주기"""
     data = read_json()
     if data is None:
         return jsonify({"error": "잘못된 요청입니다."}), 400
@@ -509,6 +511,17 @@ def api_chat_send():
 
     user_id = session["user_id"]
     with get_conn() as conn:
+        # 1분 동안 보낸 메시지가 너무 많으면 막기 (429 = 너무 많이 보냄)
+        recent = conn.execute(
+            """
+            SELECT COUNT(*) AS cnt FROM chat_messages
+            WHERE user_id = %s AND role = 'user' AND created_at > NOW() - INTERVAL '1 minute'
+            """,
+            (user_id,),
+        ).fetchone()["cnt"]
+        if recent >= CHAT_PER_MINUTE:
+            return jsonify({"error": "메시지를 너무 빨리 보내고 있어요. 1분 뒤에 다시 시도해 주세요."}), 429
+
         # 봇이 '할 일' 질문에 답할 때 쓸 내 할 일 개수
         todo_counts = conn.execute(
             """
@@ -518,8 +531,28 @@ def api_chat_send():
             """,
             (user_id,),
         ).fetchone()
-        reply = rule_reply(content, session["nickname"], todo_counts)
 
+        # AI가 앞의 말을 기억하게 최근 대화를 오래된 순서로
+        history = conn.execute(
+            """
+            SELECT role, content FROM (
+                SELECT id, role, content FROM chat_messages
+                WHERE user_id = %s ORDER BY id DESC LIMIT %s
+            ) AS recent ORDER BY id
+            """,
+            (user_id, AI_CONTEXT),
+        ).fetchall()
+
+    # AI를 기다리는 몇 초 동안 DB 연결을 붙잡고 있지 않게, with 블록 밖에서 물어보기
+    if ai_enabled():
+        reply = ai_reply(history + [{"role": "user", "content": content}], session["nickname"], todo_counts)
+        if reply is None:
+            # 실패하면 아무것도 저장하지 않음 → 화면에는 안내 문구, 쓴 글은 입력칸에 남음
+            return jsonify({"error": AI_FAILED}), 503
+    else:
+        reply = rule_reply(content, session["nickname"], todo_counts)   # 키가 없으면 규칙 봇
+
+    with get_conn() as conn:
         # 내 메시지와 봇 답을 한 번에 저장 (with 블록 안이라 둘 중 하나만 저장되는 일 없음)
         messages = conn.execute(
             """
