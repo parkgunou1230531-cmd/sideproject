@@ -2,5 +2,21 @@
 
 {% block content %}
   <h1>챗봇</h1>
-  <p>챗봇은 4단계에서 만들 예정이에요. 조금만 기다려 주세요! 🤖</p>
+
+  <!-- 대화가 쌓이는 곳: 말풍선은 static/chat.js가 채움 -->
+  <div class="chat-box" id="chat-box">
+    <p class="chat-empty" id="chat-empty">무엇이든 물어보세요! 🤖</p>
+  </div>
+
+  <!-- 보내기 줄 -->
+  <form class="chat-form" id="chat-form">
+    <textarea id="chat-input" rows="2" placeholder="메시지를 입력하고 Enter (줄바꿈은 Shift + Enter)" autofocus></textarea>
+    <button type="submit" id="chat-send">보내기</button>
+  </form>
+  <p class="chat-info">
+    <span id="chat-error" class="chat-error"></span>
+    <span id="chat-count" class="chat-count">0 / 500</span>
+  </p>
+
+  <script src="/static/chat.js"></script>
 {% endblock %}
