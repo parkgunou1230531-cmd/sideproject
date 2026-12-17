@@ -8,6 +8,7 @@ import psycopg
 from flask import Flask, abort, jsonify, redirect, render_template, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from chatbot import rule_reply
 from db import get_conn
 
 app = Flask(__name__)
@@ -464,6 +465,73 @@ def api_todo_delete(todo_id):
     if deleted is None:
         return jsonify({"error": "할 일을 찾을 수 없습니다."}), 404
     return jsonify({"ok": True})
+
+# ---------- 챗봇 API (JavaScript용) ----------
+
+CHAT_MAX_LENGTH = 500   # 사용자 메시지 최대 글자 수
+CHAT_HISTORY = 100      # 화면에 불러오는 최근 대화 수
+
+
+@app.route("/api/chat")
+@api_login_required
+def api_chat_list():
+    """내 대화 중 최근 100개를 오래된 것부터"""
+    with get_conn() as conn:
+        # 안쪽: 최신 100개를 고르고 (DESC + LIMIT) → 바깥: 다시 오래된 순서로 (위에서 아래로 읽게)
+        messages = conn.execute(
+            """
+            SELECT id, role, content FROM (
+                SELECT id, role, content FROM chat_messages
+                WHERE user_id = %s
+                ORDER BY id DESC
+                LIMIT %s
+            ) AS recent
+            ORDER BY id
+            """,
+            (session["user_id"], CHAT_HISTORY),
+        ).fetchall()
+    return jsonify({"messages": messages})
+
+
+@app.route("/api/chat", methods=["POST"])
+@api_login_required
+def api_chat_send():
+    """내 메시지 저장 → 봇 답 만들기 → 봇 답 저장 → 둘 다 돌려주기"""
+    data = read_json()
+    if data is None:
+        return jsonify({"error": "잘못된 요청입니다."}), 400
+    content = data.get("content")
+    if not isinstance(content, str) or not content.strip():
+        return jsonify({"error": "메시지를 입력해 주세요."}), 400
+    content = content.strip()
+    if len(content) > CHAT_MAX_LENGTH:
+        return jsonify({"error": f"메시지는 {CHAT_MAX_LENGTH}자까지 보낼 수 있어요."}), 400
+
+    user_id = session["user_id"]
+    with get_conn() as conn:
+        # 봇이 '할 일' 질문에 답할 때 쓸 내 할 일 개수
+        todo_counts = conn.execute(
+            """
+            SELECT COUNT(*) FILTER (WHERE is_done = FALSE) AS remaining,
+                   COUNT(*) FILTER (WHERE is_done = TRUE)  AS done
+            FROM todos WHERE user_id = %s
+            """,
+            (user_id,),
+        ).fetchone()
+        reply = rule_reply(content, session["nickname"], todo_counts)
+
+        # 내 메시지와 봇 답을 한 번에 저장 (with 블록 안이라 둘 중 하나만 저장되는 일 없음)
+        messages = conn.execute(
+            """
+            INSERT INTO chat_messages (user_id, role, content)
+            VALUES (%s, 'user', %s), (%s, 'bot', %s)
+            RETURNING id, role, content
+            """,
+            (user_id, content, user_id, reply),
+        ).fetchall()
+
+    messages.sort(key=lambda m: m["id"])   # 번호 순서(내 말 → 봇 말)로 확실하게
+    return jsonify({"messages": messages}), 201
 
 
 # ---------- 에러 화면 ----------

@@ -1,4 +1,4 @@
-// 챗봇 화면 (C2: 화면만. 서버 저장과 봇 답장은 C3에서 연결)
+// 챗봇 화면: 대화는 /api/chat으로 서버(DB)에 저장하고 불러오기
 
 // 1. 화면에서 이름표(id)로 상자 찾아 두기
 const chatBox = document.querySelector("#chat-box");
@@ -7,6 +7,7 @@ const chatForm = document.querySelector("#chat-form");
 const chatInput = document.querySelector("#chat-input");
 const chatError = document.querySelector("#chat-error");
 const chatCount = document.querySelector("#chat-count");
+const chatSend = document.querySelector("#chat-send");
 
 const MAX_LENGTH = 500;
 
@@ -28,8 +29,9 @@ function addMessage(role, text) {
 }
 
 // 3. 글자 수 표시 (500자를 넘으면 빨갛게)
+// 보낼 때처럼 앞뒤 공백은 빼고 셈 (안 그러면 '504 / 500' 빨간색인데 보내지는 일이 생김)
 function updateCount() {
-  const count = charCount(chatInput.value);
+  const count = charCount(chatInput.value.trim());
   chatCount.textContent = count + " / " + MAX_LENGTH;
   chatCount.classList.toggle("over", count > MAX_LENGTH);
 }
@@ -52,9 +54,42 @@ chatInput.addEventListener("keydown", (event) => {
   }
 });
 
-// 5. 보내기
-chatForm.addEventListener("submit", (event) => {
+// 5. 처음 들어오면 지난 대화 불러오기
+const RETRY_MESSAGE = "잠시 후 다시 시도해 주세요.";
+let busy = false;                             // 불러오는 중·보내는 중이면 true (그동안 보내기 막기)
+
+async function loadMessages() {
+  // 불러오기가 끝나기 전에 보내면 새 메시지가 지난 대화보다 먼저 그려지고 두 번 보이는 버그가 있어서 막기
+  busy = true;
+  chatSend.disabled = true;
+  try {
+    const res = await fetch("/api/chat");
+    if (res.status === 401) {                 // 로그인이 풀렸으면 로그인 화면으로
+      location.href = "/login";
+      return;
+    }
+    if (!res.ok) {                            // 서버는 켜져 있는데 실패 (500 등)
+      chatError.textContent = "대화를 불러오지 못했어요. " + RETRY_MESSAGE;
+      return;
+    }
+    const data = await res.json();
+    for (const message of data.messages) {
+      addMessage(message.role, message.content);
+    }
+  } catch (err) {                             // 서버가 꺼졌거나 인터넷이 끊김
+    chatError.textContent = "대화를 불러오지 못했어요. " + RETRY_MESSAGE;
+  } finally {                                 // 불러오기에 실패해도 새 메시지는 보낼 수 있게
+    busy = false;
+    chatSend.disabled = false;
+  }
+}
+
+loadMessages();
+
+// 6. 보내기
+chatForm.addEventListener("submit", async (event) => {
   event.preventDefault();                     // 새로고침 막기
+  if (busy) return;                           // 불러오는 중·보내는 중이면 Enter·버튼 연타 무시
 
   const text = chatInput.value.trim();        // 앞뒤 공백·줄바꿈 빼기
   if (text === "") {
@@ -68,11 +103,37 @@ chatForm.addEventListener("submit", (event) => {
     return;
   }
 
-  addMessage("user", text);
-  chatInput.value = "";
-  updateCount();
-  chatInput.focus();
-
-  // C3에서 서버에 저장하고 진짜 답장을 받을 자리 (지금은 임시 답장)
-  addMessage("bot", "아직 연결 전이에요. 곧 대답할 수 있게 될 거예요!");
+  busy = true;
+  chatSend.disabled = true;
+  chatSend.textContent = "보내는 중…";
+  chatError.textContent = "";                 // 지난번 실패 문구 지우기 (성공했는데 에러가 남아 있지 않게)
+  try {
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content: text }),
+    });
+    if (res.status === 401) {
+      location.href = "/login";
+      return;
+    }
+    const data = await res.json().catch(() => ({}));   // JSON이 아닌 답이 와도 멈추지 않게
+    if (!res.ok) {
+      chatError.textContent = data.error || RETRY_MESSAGE;   // 서버가 준 문구, 없으면 기본 문구
+      return;                                 // 실패하면 입력칸 글자는 그대로 (다시 보낼 수 있게)
+    }
+    // 서버에 저장된 내 말 + 봇 답을 화면에 (저장에 성공한 것만 보여 줌)
+    for (const message of data.messages) {
+      addMessage(message.role, message.content);
+    }
+    chatInput.value = "";
+    updateCount();
+  } catch (err) {
+    chatError.textContent = RETRY_MESSAGE;
+  } finally {                                 // 성공해도 실패해도 버튼 다시 풀기
+    busy = false;
+    chatSend.disabled = false;
+    chatSend.textContent = "보내기";
+    chatInput.focus();
+  }
 });
