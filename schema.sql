@@ -28,3 +28,14 @@ CREATE TABLE IF NOT EXISTS todos (
     is_done     BOOLEAN      NOT NULL DEFAULT FALSE,
     created_at  TIMESTAMP    NOT NULL DEFAULT NOW()
 );
+
+-- 챗봇 대화 테이블
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id          SERIAL PRIMARY KEY,
+    user_id     INTEGER      NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role        VARCHAR(10)  NOT NULL CHECK (role IN ('user', 'bot')),
+    content     TEXT         NOT NULL,
+    created_at  TIMESTAMP    NOT NULL DEFAULT NOW()
+);
+-- 내 대화를 순서대로 빨리 찾기 위한 색인 (책 뒤의 '찾아보기')
+CREATE INDEX IF NOT EXISTS chat_messages_user_id_idx ON chat_messages (user_id, id);
