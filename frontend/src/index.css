@@ -1,0 +1,62 @@
+/* 연습용 간단한 꾸미기 (나중에 사이트의 style.css를 가져올 예정) */
+body {
+  max-width: 600px;
+  margin: 0 auto;
+  padding: 20px;
+  font-family: -apple-system, "Apple SD Gothic Neo", sans-serif;
+  background: #f7f7f9;
+  color: #222;
+}
+
+.box {
+  background: white;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+}
+
+button {
+  background: #0ea5e9;
+  color: white;
+  border: none;
+  padding: 6px 14px;
+  border-radius: 6px;
+  margin-right: 6px;
+  cursor: pointer;
+}
+
+input {
+  padding: 6px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  margin-right: 6px;
+}
+
+/* R2: 할 일 목록 */
+.todo-list {
+  list-style: none;
+  padding: 0;
+}
+
+.todo-list li {
+  background: white;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 8px 12px;
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;   /* 띄어쓰기 없는 긴 글자도 카드 안에서 줄바꿈 */
+}
+
+.todo-list li.done {
+  color: #94a3b8;
+  text-decoration: line-through;
+}
+
+.hint {
+  color: #64748b;
+}
+
+.error {
+  color: #dc2626;
+}
