@@ -1,4 +1,4 @@
-// R3-1: 할 일 추가 · 체크 · 삭제 (Flask의 /api/todos 사용)
+// R3: 할 일 추가 · 체크 · 수정 · 삭제 · 필터 (Flask의 /api/todos 사용)
 import { useEffect, useRef, useState } from 'react'
 
 // 로그인은 아직 Flask 화면에서 함 (React와 같은 localhost라 출입증이 같이 쓰임)
@@ -6,7 +6,34 @@ const LOGIN_URL = 'http://localhost:5050/login'
 const SAVE_FAILED = '저장하지 못했어요. 잠시 후 다시 시도해 주세요.'
 const MAX_LENGTH = 200   // 서버(Python)와 같은 기준: 이모지도 1글자
 
-// 서버에 JSON 보내고 { status, ok, data } 돌려받기 (추가·체크·삭제가 같이 씀)
+// 필터: 주소의 ?filter= 값 (이상한 값이면 '전체')
+const FILTERS = [
+  { value: 'all', label: '전체' },
+  { value: 'active', label: '진행 중' },
+  { value: 'done', label: '완료' },
+]
+
+function filterFromUrl() {
+  const value = new URLSearchParams(location.search).get('filter')
+  return FILTERS.some((f) => f.value === value) ? value : 'all'
+}
+
+// 목록이 비었을 때 문구: '아예 없음'과 '이 필터에만 없음'을 구분
+const EMPTY_MESSAGES = {
+  all: '아직 할 일이 없습니다. 위에 입력해서 추가해 보세요!',
+  active: '진행 중인 할 일이 없습니다. 모두 끝냈어요! 🎉',
+  done: '완료한 할 일이 없습니다.',
+}
+
+// 할 일 글자 검사 (추가·수정이 같이 씀). 괜찮으면 '', 아니면 안내 문구
+function checkContent(content) {
+  if (content === '') return '할 일을 입력해 주세요.'
+  // [...content].length: 이모지 😀도 1글자로 셈 (content.length는 2로 셈)
+  if ([...content].length > MAX_LENGTH) return `할 일은 ${MAX_LENGTH}자까지 쓸 수 있어요.`
+  return ''
+}
+
+// 서버에 JSON 보내고 { status, ok, data } 돌려받기 (추가·체크·수정·삭제가 같이 씀)
 async function send(method, url, body) {
   const response = await fetch(url, {
     method,
@@ -29,14 +56,11 @@ function AddForm({ onAdd }) {
   async function handleSubmit(event) {
     event.preventDefault()
     const content = text.trim()
-    if (content === '') {
-      // 저장 중에 Enter를 한 번 더 누른 거면(입력칸은 이미 비었음) 조용히 무시
-      if (saving === 0) setError('할 일을 입력해 주세요.')
-      return
-    }
-    // [...content].length: 이모지 😀도 1글자로 셈 (content.length는 2로 셈)
-    if ([...content].length > MAX_LENGTH) {
-      setError(`할 일은 ${MAX_LENGTH}자까지 쓸 수 있어요.`)
+    // 저장 중에 Enter를 한 번 더 누른 거면(입력칸은 이미 비었음) 조용히 무시
+    if (content === '' && saving > 0) return
+    const problem = checkContent(content)
+    if (problem) {
+      setError(problem)
       return
     }
     setError('')
@@ -68,8 +92,11 @@ function AddForm({ onAdd }) {
 }
 
 // ---------- 할 일 한 줄 ----------
-function TodoItem({ todo, onToggle, onDelete }) {
-  const [busy, setBusy] = useState(false)   // 이 줄만의 "저장 중" 표시 (다른 줄은 그대로 누를 수 있음)
+function TodoItem({ todo, onToggle, onDelete, onEdit }) {
+  const [busy, setBusy] = useState(false)       // 이 줄만의 "저장 중" 표시 (다른 줄은 그대로 누를 수 있음)
+  const [editing, setEditing] = useState(false) // 수정 칸을 보여 주는 중인지
+  const [draft, setDraft] = useState('')        // 수정 칸에 쓰고 있는 글
+  const [editError, setEditError] = useState('') // 수정 칸 아래 안내 문구 (이 줄에만 보임)
 
   async function run(action) {
     setBusy(true)
@@ -80,6 +107,57 @@ function TodoItem({ todo, onToggle, onDelete }) {
   function handleDelete() {
     if (!confirm('삭제할까요?')) return
     run(onDelete)
+  }
+
+  function startEdit() {
+    setDraft(todo.content)   // 지금 내용을 채워서 시작
+    setEditError('')
+    setEditing(true)
+  }
+
+  async function handleSave(event) {
+    event.preventDefault()
+    if (busy) return                          // 저장 중이면 또 보내지 않기
+    const content = draft.trim()
+    const problem = checkContent(content)
+    if (problem) {
+      setEditError(problem)
+      return
+    }
+    if (content === todo.content) {           // 바뀐 게 없으면 서버에 안 보내고 닫기
+      setEditing(false)
+      return
+    }
+    setBusy(true)
+    const message = await onEdit(todo, content)   // 성공이면 '', 실패면 안내 문구
+    setBusy(false)
+    if (message === '') setEditing(false)     // 성공: 원래 모양으로
+    else setEditError(message)                // 실패: 수정 칸과 쓴 글 그대로 + 이 줄에 안내
+  }
+
+  if (editing) {
+    return (
+      <li className="editing">
+        <form className="todo-edit" onSubmit={handleSave}>
+          {/* autoFocus: 수정 칸이 나타나면 바로 커서가 들어감 */}
+          <input
+            autoFocus
+            aria-label="할 일 수정"
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              // Esc = 취소 (한글 조합 중에 누른 Esc는 조합만 끝내게 건너뛰기)
+              if (event.key === 'Escape' && !event.nativeEvent.isComposing) setEditing(false)
+            }}
+          />
+          <button type="submit" disabled={busy}>저장</button>
+          <button type="button" className="secondary" disabled={busy} onClick={() => setEditing(false)}>
+            취소
+          </button>
+        </form>
+        {editError && <p className="error">{editError}</p>}
+      </li>
+    )
   }
 
   return (
@@ -94,6 +172,9 @@ function TodoItem({ todo, onToggle, onDelete }) {
         onChange={() => run(onToggle)}
       />
       <span className="todo-text">{todo.content}</span>
+      <button className="secondary" aria-label={`${todo.content} 수정`} disabled={busy} onClick={startEdit}>
+        수정
+      </button>
       <button className="danger" aria-label={`${todo.content} 삭제`} disabled={busy} onClick={handleDelete}>
         삭제
       </button>
@@ -106,10 +187,31 @@ export default function App() {
   const [todos, setTodos] = useState([])
   const [status, setStatus] = useState('loading')   // loading / ok / login / error
   const [listError, setListError] = useState('')
+  const [filter, setFilter] = useState(filterFromUrl)   // 처음 값은 주소에서 읽기
 
   // 개수는 state로 따로 안 두고 todos에서 바로 계산 (항상 목록과 딱 맞음)
   const done = todos.filter((todo) => todo.is_done).length
   const remaining = todos.length - done
+  // 지금 필터에 맞는 할 일만 (이것도 state가 아니라 계산)
+  const visibleTodos = todos.filter((todo) =>
+    filter === 'active' ? !todo.is_done : filter === 'done' ? todo.is_done : true,
+  )
+
+  // 필터 바꾸기: 새로고침 없이 주소만 바꾸기 (?filter=…)
+  function changeFilter(value) {
+    if (value === filter) return
+    history.pushState(null, '', `?filter=${value}`)
+    setFilter(value)
+  }
+
+  // 브라우저 '뒤로 가기'를 누르면 그 주소의 필터로
+  useEffect(() => {
+    function handlePopState() {
+      setFilter(filterFromUrl())
+    }
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)   // 정리: 듣기 그만
+  }, [])
 
   useEffect(() => {
     let ignore = false
@@ -148,6 +250,7 @@ export default function App() {
       // 여러 개를 빨리 추가하면 답장 순서가 바뀔 수 있어서 id(만든 순서)로 다시 정렬
       setTodos((prev) => [...prev, data.todo].sort((a, b) => a.id - b.id))
       setListError('')
+      if (filter === 'done') changeFilter('all')   // '완료'에서는 새 할 일이 안 보이니 '전체'로
       return ''
     } catch {
       return '추가하지 못했어요. 잠시 후 다시 시도해 주세요.'
@@ -175,6 +278,28 @@ export default function App() {
       setTodos((prev) => prev.map((t) => (t.id === todo.id ? data.todo : t)))
     } catch {
       setListError(SAVE_FAILED)
+    }
+  }
+
+  // 수정: 성공하면 '' (수정 칸 닫기), 실패하면 안내 문구 (수정 칸 그대로)
+  async function editTodo(todo, content) {
+    setListError('')
+    try {
+      const { status, ok, data } = await send('PATCH', `/api/todos/${todo.id}`, { content })
+      if (status === 401) {
+        setStatus('login')
+        return ''
+      }
+      if (status === 404) {                 // 다른 창에서 이미 지운 할 일 → 줄이 없어지니 목록 위에 안내
+        setListError(data.error ?? SAVE_FAILED)
+        setTodos((prev) => prev.filter((t) => t.id !== todo.id))
+        return ''
+      }
+      if (!ok) return data.error ?? SAVE_FAILED   // 400, 409(진행 중인 같은 할 일이 있음)
+      setTodos((prev) => prev.map((t) => (t.id === todo.id ? data.todo : t)))
+      return ''
+    } catch {
+      return SAVE_FAILED
     }
   }
 
@@ -225,13 +350,26 @@ export default function App() {
       <h1>할 일 목록</h1>
       <AddForm onAdd={addTodo} />
       <p>남은 할 일 {remaining}개 · 완료 {done}개 · 전체 {todos.length}개</p>
+      <div className="filters">
+        {FILTERS.map((f) => (
+          // aria-pressed: 지금 눌려 있는(선택된) 필터라고 화면 읽기 프로그램에 알려 줌
+          <button
+            key={f.value}
+            className={f.value === filter ? 'active' : 'secondary'}
+            aria-pressed={f.value === filter}
+            onClick={() => changeFilter(f.value)}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
       {listError && <p className="error">{listError}</p>}
-      {todos.length === 0 ? (
-        <p className="hint">아직 할 일이 없습니다. 위에 입력해서 추가해 보세요!</p>
+      {visibleTodos.length === 0 ? (
+        <p className="hint">{todos.length === 0 ? EMPTY_MESSAGES.all : EMPTY_MESSAGES[filter]}</p>
       ) : (
         <ul className="todo-list">
-          {todos.map((todo) => (
-            <TodoItem key={todo.id} todo={todo} onToggle={toggleTodo} onDelete={deleteTodo} />
+          {visibleTodos.map((todo) => (
+            <TodoItem key={todo.id} todo={todo} onToggle={toggleTodo} onDelete={deleteTodo} onEdit={editTodo} />
           ))}
         </ul>
       )}

@@ -95,3 +95,42 @@ input:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+/* R3-2: 수정 · 필터 */
+button.secondary {
+  background: #e2e8f0;      /* 회색: 덜 중요한 버튼 (수정·취소·고르지 않은 필터) */
+  color: #222;
+}
+
+.filters {
+  margin-bottom: 12px;
+}
+
+.filters button.active {
+  background: #0ea5e9;      /* 지금 고른 필터만 하늘색 */
+}
+
+.todo-edit {
+  display: flex;            /* 수정 칸 · 저장 · 취소를 한 줄로, 수정 칸이 남는 자리 차지 */
+  gap: 6px;
+  flex: 1;
+}
+
+.todo-edit input {
+  flex: 1;
+  min-width: 0;
+  margin-right: 0;
+}
+
+.todo-edit button {
+  margin-right: 0;
+}
+
+.todo-list li.editing {
+  flex-wrap: wrap;          /* 안내 문구는 수정 칸 아래 줄로 */
+}
+
+.todo-list li.editing .error {
+  flex-basis: 100%;
+  margin: 0;
+}
