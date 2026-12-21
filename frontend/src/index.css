@@ -40,15 +40,23 @@ input {
 }
 
 .todo-list li {
+  display: flex;              /* 체크 · 내용 · 삭제 버튼을 한 줄로 */
+  align-items: center;
+  gap: 8px;
   background: white;
   border: 1px solid #cbd5e1;
   border-radius: 6px;
   padding: 8px 12px;
   margin-bottom: 6px;
-  overflow-wrap: anywhere;   /* 띄어쓰기 없는 긴 글자도 카드 안에서 줄바꿈 */
 }
 
-.todo-list li.done {
+.todo-text {
+  flex: 1;                    /* 남는 자리를 내용이 다 차지 → 삭제 버튼은 오른쪽 끝 */
+  min-width: 0;               /* 이게 있어야 긴 글자가 줄바꿈됨 (flex 안에서) */
+  overflow-wrap: anywhere;    /* 띄어쓰기 없는 긴 글자도 카드 안에서 줄바꿈 */
+}
+
+.todo-list li.done .todo-text {
   color: #94a3b8;
   text-decoration: line-through;
 }
@@ -59,4 +67,31 @@ input {
 
 .error {
   color: #dc2626;
+}
+
+/* R3-1: 추가 폼 · 버튼 */
+.add-form {
+  margin-bottom: 12px;
+}
+
+.add-form input {
+  width: 60%;
+}
+
+button.danger {
+  background: #dc2626;
+  margin-right: 0;
+}
+
+/* 입력칸·버튼도 본문과 같은 글꼴·크기(16px)로
+   (기본값 13px이면 아이폰에서 입력칸을 누를 때 화면이 확대됨) */
+input,
+button {
+  font: inherit;
+}
+
+button:disabled,
+input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
