@@ -29,13 +29,26 @@ CREATE TABLE IF NOT EXISTS todos (
     created_at  TIMESTAMP    NOT NULL DEFAULT NOW()
 );
 
--- 챗봇 대화 테이블
+-- 챗봇 대화방 테이블 (한 사람이 방을 여러 개 만들 수 있음)
+CREATE TABLE IF NOT EXISTS chat_rooms (
+    id          SERIAL PRIMARY KEY,
+    user_id     INTEGER      NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title       VARCHAR(50)  NOT NULL DEFAULT '새 대화',
+    created_at  TIMESTAMP    NOT NULL DEFAULT NOW()
+);
+-- 내 방 목록을 빨리 찾기 위한 색인
+CREATE INDEX IF NOT EXISTS chat_rooms_user_id_idx ON chat_rooms (user_id, id);
+
+-- 챗봇 대화 테이블 (메시지 하나 = 한 줄, 어느 방의 말인지 room_id로)
 CREATE TABLE IF NOT EXISTS chat_messages (
     id          SERIAL PRIMARY KEY,
     user_id     INTEGER      NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    room_id     INTEGER      NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,
     role        VARCHAR(10)  NOT NULL CHECK (role IN ('user', 'bot')),
     content     TEXT         NOT NULL,
     created_at  TIMESTAMP    NOT NULL DEFAULT NOW()
 );
 -- 내 대화를 순서대로 빨리 찾기 위한 색인 (책 뒤의 '찾아보기')
 CREATE INDEX IF NOT EXISTS chat_messages_user_id_idx ON chat_messages (user_id, id);
+-- 한 방의 대화를 순서대로 빨리 찾기 위한 색인
+CREATE INDEX IF NOT EXISTS chat_messages_room_id_idx ON chat_messages (room_id, id);

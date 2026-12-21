@@ -474,23 +474,39 @@ AI_CONTEXT = 20         # AI에게 같이 보내는 최근 대화 수 (앞의 �
 CHAT_PER_MINUTE = 10    # 한 사람이 1분에 보낼 수 있는 메시지 수 (AI 무료 한도·요금 아끼기)
 AI_FAILED = "AI가 지금 대답하지 못했어요. 잠시 후 다시 시도해 주세요."
 
+# 같은 사람의 '방 만들기'는 한 번에 하나씩 (동시에 두 번 보내도 방이 두 개 생기지 않게)
+# 앞의 1은 투두 자물쇠, 2는 챗봇 방 자물쇠 (서로 다른 자물쇠)
+ROOM_LOCK_SQL = "SELECT pg_advisory_xact_lock(2, %s)"
+
+
+def latest_room_id(conn, user_id):
+    """내 가장 최근 대화방 번호 (방이 하나도 없으면 None)"""
+    room = conn.execute(
+        "SELECT id FROM chat_rooms WHERE user_id = %s ORDER BY id DESC LIMIT 1",
+        (user_id,),
+    ).fetchone()
+    return room["id"] if room else None
+
 @app.route("/api/chat")
 @api_login_required
 def api_chat_list():
-    """내 대화 중 최근 100개를 오래된 것부터"""
+    """내 가장 최근 방의 대화 중 최근 100개를 오래된 것부터 (방 고르기는 다음 단계에서)"""
     with get_conn() as conn:
+        room_id = latest_room_id(conn, session["user_id"])
+        if room_id is None:
+            return jsonify({"messages": []})   # 아직 방이 없으면 빈 대화 (보기만 할 때는 방을 만들지 않음)
         # 안쪽: 최신 100개를 고르고 (DESC + LIMIT) → 바깥: 다시 오래된 순서로 (위에서 아래로 읽게)
         messages = conn.execute(
             """
             SELECT id, role, content FROM (
                 SELECT id, role, content FROM chat_messages
-                WHERE user_id = %s
+                WHERE room_id = %s
                 ORDER BY id DESC
                 LIMIT %s
             ) AS recent
             ORDER BY id
             """,
-            (session["user_id"], CHAT_HISTORY),
+            (room_id, CHAT_HISTORY),
         ).fetchall()
     return jsonify({"messages": messages})
 
@@ -522,6 +538,15 @@ def api_chat_send():
         if recent >= CHAT_PER_MINUTE:
             return jsonify({"error": "메시지를 너무 빨리 보내고 있어요. 1분 뒤에 다시 시도해 주세요."}), 429
 
+        # 내 가장 최근 방에 보내기 (방이 하나도 없으면 '새 대화' 방을 만들어서)
+        conn.execute(ROOM_LOCK_SQL, (user_id,))
+        room_id = latest_room_id(conn, user_id)
+        if room_id is None:
+            room_id = conn.execute(
+                "INSERT INTO chat_rooms (user_id) VALUES (%s) RETURNING id",
+                (user_id,),
+            ).fetchone()["id"]
+
         # 봇이 '할 일' 질문에 답할 때 쓸 내 할 일 개수
         todo_counts = conn.execute(
             """
@@ -532,15 +557,15 @@ def api_chat_send():
             (user_id,),
         ).fetchone()
 
-        # AI가 앞의 말을 기억하게 최근 대화를 오래된 순서로
+        # AI가 앞의 말을 기억하게 이 방의 최근 대화를 오래된 순서로 (다른 방 이야기는 섞지 않기)
         history = conn.execute(
             """
             SELECT role, content FROM (
                 SELECT id, role, content FROM chat_messages
-                WHERE user_id = %s ORDER BY id DESC LIMIT %s
+                WHERE room_id = %s ORDER BY id DESC LIMIT %s
             ) AS recent ORDER BY id
             """,
-            (user_id, AI_CONTEXT),
+            (room_id, AI_CONTEXT),
         ).fetchall()
 
     # AI를 기다리는 몇 초 동안 DB 연결을 붙잡고 있지 않게, with 블록 밖에서 물어보기
@@ -556,11 +581,11 @@ def api_chat_send():
         # 내 메시지와 봇 답을 한 번에 저장 (with 블록 안이라 둘 중 하나만 저장되는 일 없음)
         messages = conn.execute(
             """
-            INSERT INTO chat_messages (user_id, role, content)
-            VALUES (%s, 'user', %s), (%s, 'bot', %s)
+            INSERT INTO chat_messages (user_id, room_id, role, content)
+            VALUES (%s, %s, 'user', %s), (%s, %s, 'bot', %s)
             RETURNING id, role, content
             """,
-            (user_id, content, user_id, reply),
+            (user_id, room_id, content, user_id, room_id, reply),
         ).fetchall()
 
     messages.sort(key=lambda m: m["id"])   # 번호 순서(내 말 → 봇 말)로 확실하게
