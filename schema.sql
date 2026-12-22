@@ -52,3 +52,14 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 CREATE INDEX IF NOT EXISTS chat_messages_user_id_idx ON chat_messages (user_id, id);
 -- 한 방의 대화를 순서대로 빨리 찾기 위한 색인
 CREATE INDEX IF NOT EXISTS chat_messages_room_id_idx ON chat_messages (room_id, id);
+
+-- 댓글 테이블 (R5-4: 글 하나에 댓글 여러 개)
+CREATE TABLE IF NOT EXISTS comments (
+    id          SERIAL PRIMARY KEY,
+    post_id     INTEGER      NOT NULL REFERENCES posts(id) ON DELETE CASCADE,   -- 글을 지우면 그 글의 댓글도 같이 지워짐
+    user_id     INTEGER      NOT NULL REFERENCES users(id) ON DELETE CASCADE,   -- 쓴 사람
+    content     VARCHAR(500) NOT NULL,
+    created_at  TIMESTAMP    NOT NULL DEFAULT NOW()
+);
+-- 한 글의 댓글을 순서대로 빨리 찾기 위한 색인
+CREATE INDEX IF NOT EXISTS comments_post_id_idx ON comments (post_id, id);
