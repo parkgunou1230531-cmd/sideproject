@@ -6,13 +6,13 @@ Flask와 PostgreSQL로 만든 회원 기능 + 게시판 + 투두 리스트 + AI 
 **배포 주소: https://sideproject.parkgunou1230531.workers.dev** (React 화면은 [/app](https://sideproject.parkgunou1230531.workers.dev/app))
 - Cloudflare가 `/app`은 React 화면을 주고, 나머지(로그인·게시판·`/api`)는 Render의 Flask 서버로 대신 전달해요. 주소가 하나라서 로그인이 그대로 이어져요.
 - 이 주소에서는 메뉴의 투두·챗봇이 React 화면으로 가고, React 화면에서 로그인하러 가면 로그인한 뒤 보던 화면으로 돌아와요.
-- Flask 서버만 따로: https://sideproject-ro6g.onrender.com
+- Flask 서버만 따로: https://sideproject-ro6g.onrender.com (챗봇은 React 화면에만 있어서 이 주소의 메뉴에는 안 보여요)
 - 무료 서버라서 15분 동안 아무도 안 쓰면 잠들어요. 그다음 첫 접속은 50초쯤 걸릴 수 있어요.
 - 배포 사이트는 DB가 따로라서 계정을 새로 만들어야 해요.
 
 ## 기술 스택
-- Frontend: HTML, CSS, JavaScript (Jinja2 템플릿, 투두·챗봇·회원가입 검사는 JavaScript)
-- Frontend (옮기는 중): React + Vite (`frontend/` 폴더, 투두·챗봇 화면)
+- Frontend: HTML, CSS, JavaScript (Jinja2 템플릿, 투두·회원가입 검사는 JavaScript)
+- Frontend (옮기는 중): React + Vite (`frontend/` 폴더, 투두·챗봇 화면, 챗봇은 React에만 있음)
 - Backend: Python, Flask
 - Database: PostgreSQL
 - AI: Google Gemini API (`google-genai`)
@@ -47,7 +47,7 @@ Flask와 PostgreSQL로 만든 회원 기능 + 게시판 + 투두 리스트 + AI 
    ```bash
    flask --app app run --debug --port 5050
    ```
-6. (React 화면, 옮기는 중) 터미널을 하나 더 열고 실행 후 브라우저에서 http://localhost:5173/app 접속 (React 화면은 `/app` 아래: 투두 `/app`, 챗봇 `/app/chat`)
+6. (React 화면, 옮기는 중) 터미널을 하나 더 열고 실행 후 브라우저에서 http://localhost:5173/app 접속 (React 화면은 `/app` 아래: 투두 `/app`, 챗봇 `/app/chat`, 챗봇은 React 화면에만 있어요)
    ```bash
    cd frontend
    npm install
@@ -92,14 +92,17 @@ Flask와 PostgreSQL로 만든 회원 기능 + 게시판 + 투두 리스트 + AI 
 - "남은 할 일 N개 · 완료 N개 · 전체 N개" 표시, 필터에 맞는 빈 목록 안내 문구
 - 연타해도 한 번만 저장, 로그인이 풀리면 로그인 화면으로, 서버 연결이 끊기면 안내 문구
 
-### 4단계: 챗봇 ✅ (Google Gemini AI)
+### 4단계: 챗봇 ✅ (Google Gemini AI, React 화면 `/app/chat`)
 - 로그인한 사람만, 내 말은 오른쪽·봇 말은 왼쪽 말풍선
-- 대화는 DB(`chat_messages`)에 저장해서 새로고침해도 남음 (최근 100개)
-- AI 답변(`chatbot.py`, Gemini): 최근 대화 20개를 같이 보내서 앞의 말을 기억, 내 닉네임·할 일 개수·지금 시각을 알고 대답
+- 대화방: `+ 새 대화`로 새 방 만들기, 방 이름은 첫 메시지 앞 30자. 빈 방이 있으면 새로 만들지 않고 그 방을 씀
+- 보고 있는 방은 주소(`?room=3`)에 남아서 새로고침·뒤로 가기 해도 그대로. 없는 방·남의 방 번호면 "찾을 수 없어요" + 가장 최근 방 (남의 방은 서버에서도 404)
+- 방이 많으면 방 목록을 옆으로 스크롤, 긴 방 이름은 "…"으로 줄임
+- 대화는 DB(`chat_rooms`, `chat_messages`)에 저장해서 새로고침해도 남음 (방마다 최근 100개)
+- AI 답변(`chatbot.py`, Gemini): 같은 방의 최근 대화 20개를 같이 보내서 앞의 말을 기억 (다른 방 이야기는 안 섞음), 내 닉네임·할 일 개수·지금 시각을 알고 대답
 - API 키는 서버의 `.env`에만 두고 브라우저로는 보내지 않음
 - AI가 실패하면(키 오류, 한도 초과, 시간 초과 20초 등) 아무것도 저장하지 않고 "잠시 후 다시 시도해 주세요", 쓴 글은 입력칸으로 되돌림
 - 답을 기다리는 동안 내 말은 흐리게, 봇 자리에 "입력 중…" 표시
-- 한 사람당 1분에 10개까지 (AI 무료 한도·요금 아끼기)
+- 한 사람당 1분에 10개까지, 모든 방을 합쳐서 셈 (AI 무료 한도·요금 아끼기)
 - 키가 없으면 규칙 기반 봇: 인사, 내 남은 할 일 개수, 지금 시각, 오늘 날짜, 도움말
 - Enter 보내기 / Shift + Enter 줄바꿈, 한글 입력 중 Enter로 두 번 보내지지 않게
 - 빈 메시지·500자 초과는 막고 글자 수 표시 (서버에서도 한 번 더 검사)
