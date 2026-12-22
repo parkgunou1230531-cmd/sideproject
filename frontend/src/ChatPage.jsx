@@ -1,4 +1,5 @@
-// 챗봇 화면 (Flask의 /api/chat 사용, 대화는 서버 DB에 저장)
+// 챗봇 화면 (Flask의 /api/chat/rooms 사용, 대화는 서버 DB의 대화방에 저장)
+// R5-3-1: 아직 방 목록은 없고, 가장 최근 방 하나만 씀
 import { useEffect, useRef, useState } from 'react'
 import { send } from './api.js'
 import LoginNeeded from './LoginNeeded.jsx'
@@ -13,6 +14,7 @@ function charCount(text) {
 
 export default function ChatPage() {
   const [messages, setMessages] = useState([])      // 저장된 대화 (서버가 준 것만)
+  const [roomId, setRoomId] = useState(null)        // 지금 보는 방 번호 (방이 하나도 없으면 null)
   const [status, setStatus] = useState('loading')   // loading / ok / login
   const [text, setText] = useState('')              // 입력칸 글
   const [error, setError] = useState('')
@@ -23,21 +25,28 @@ export default function ChatPage() {
   const count = charCount(text.trim())   // 보낼 때처럼 앞뒤 공백은 빼고 셈
   const sending = pending !== null
 
-  // 처음 들어오면 지난 대화 불러오기
+  // 처음 들어오면: 내 방 목록 → 가장 최근 방(맨 위)의 대화 불러오기
   useEffect(() => {
     let ignore = false
     async function loadMessages() {
       try {
-        const response = await fetch('/api/chat')
+        const roomsResponse = await fetch('/api/chat/rooms')
         if (ignore) return
-        if (response.status === 401) {
+        if (roomsResponse.status === 401) {
           setStatus('login')
           return
         }
-        if (!response.ok) throw new Error(`HTTP ${response.status}`)
-        const data = await response.json()
+        if (!roomsResponse.ok) throw new Error(`HTTP ${roomsResponse.status}`)
+        const { rooms } = await roomsResponse.json()
         if (ignore) return
-        setMessages(data.messages)
+        if (rooms.length > 0) {                     // 방이 없으면 빈 화면 (첫 메시지를 보낼 때 방을 만듦)
+          const response = await fetch(`/api/chat/rooms/${rooms[0].id}`)
+          if (!response.ok) throw new Error(`HTTP ${response.status}`)
+          const data = await response.json()
+          if (ignore) return
+          setRoomId(rooms[0].id)
+          setMessages(data.messages)
+        }
       } catch (error) {
         if (ignore) return
         console.error(error)
@@ -58,12 +67,24 @@ export default function ChatPage() {
   // 서버에 보내기: 성공이면 '', 실패면 안내 문구
   async function sendMessage(content) {
     try {
-      const { status, ok, data } = await send('POST', '/api/chat', { content })
+      let id = roomId
+      if (id === null) {
+        // 방이 하나도 없으면 먼저 방 만들기
+        const created = await send('POST', '/api/chat/rooms')
+        if (created.status === 401) {
+          setStatus('login')
+          return ''
+        }
+        if (!created.ok) return RETRY
+        id = created.data.room.id
+        setRoomId(id)
+      }
+      const { status, ok, data } = await send('POST', `/api/chat/rooms/${id}`, { content })
       if (status === 401) {
         setStatus('login')
         return ''
       }
-      if (!ok) return data.error ?? RETRY   // 400, 429(너무 빨리 보냄), 503(AI 실패)
+      if (!ok) return data.error ?? RETRY   // 400, 404(방 없음), 429(너무 빨리 보냄), 503(AI 실패)
       setMessages((prev) => [...prev, ...data.messages])   // 저장된 내 말 + 봇 답
       return ''
     } catch {
