@@ -3,12 +3,16 @@
 Flask와 PostgreSQL로 만든 회원 기능 + 게시판 + 투두 리스트 + AI 챗봇 웹 서비스입니다.
 웹 서비스가 브라우저 → 서버 → DB로 어떻게 동작하는지 직접 만들면서 공부하기 위해 시작했습니다.
 
+**배포 주소: https://sideproject-ro6g.onrender.com**
+- 무료 서버라서 15분 동안 아무도 안 쓰면 잠들어요. 그다음 첫 접속은 50초쯤 걸릴 수 있어요.
+- 배포 사이트는 DB가 따로라서 계정을 새로 만들어야 해요.
+
 ## 기술 스택
 - Frontend: HTML, CSS, JavaScript (Jinja2 템플릿, 투두·챗봇·회원가입 검사는 JavaScript)
 - Backend: Python, Flask
 - Database: PostgreSQL
 - AI: Google Gemini API (`google-genai`)
-- 배포: Cloudflare (예정)
+- 배포: Render (Flask 서버, `gunicorn`) + Neon (PostgreSQL), 둘 다 싱가포르 지역·무료
 
 ## 실행 방법
 
@@ -39,6 +43,15 @@ Flask와 PostgreSQL로 만든 회원 기능 + 게시판 + 투두 리스트 + AI 
    ```bash
    flask --app app run --debug --port 5050
    ```
+6. (React 화면, 옮기는 중) 터미널을 하나 더 열고 실행 후 브라우저에서 http://localhost:5173 접속
+   ```bash
+   cd frontend
+   npm install
+   npm run dev
+   ```
+   - Node.js가 필요해요 (20버전은 20.19 이상, 22버전 이상은 22.12 이상).
+   - 5단계의 Flask 서버도 켜 둬야 해요. React가 `/api` 요청을 Flask(5050)로 전달해서 데이터를 받아와요. Flask가 꺼져 있으면 화면에 안내 문구가 나와요.
+   - 로그인은 http://localhost:5050 에서 하세요. `127.0.0.1:5050`에서 로그인하면 React 화면에서는 로그인 안 된 것으로 나와요.
 
 ## 단계별 기능 목록
 
