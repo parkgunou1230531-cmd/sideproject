@@ -4,7 +4,17 @@ import { FLASK_URL } from './api.js'
 import TodoPage from './TodoPage.jsx'
 import ChatPage from './ChatPage.jsx'
 
-const TITLES = { '/': '할 일 목록', '/chat': '챗봇' }
+// React 화면 주소 (vite.config.js의 base와 같게 /app 아래)
+const TODO_PATH = '/app/'
+const CHAT_PATH = '/app/chat'
+const TITLES = { [TODO_PATH]: '할 일 목록', [CHAT_PATH]: '챗봇' }
+
+// 주소 끝의 / 정리: '/app' → '/app/', '/app/chat/' → '/app/chat' (둘 다 같은 화면으로)
+function cleanPath(pathname) {
+  if (pathname === '/app') return TODO_PATH
+  if (pathname.length > TODO_PATH.length && pathname.endsWith('/')) return pathname.slice(0, -1)
+  return pathname
+}
 
 // 새로고침 없이 주소 바꾸기 + "주소가 바뀌었어요" 알리기
 // (알림을 받은 App은 화면을, 할 일 화면은 필터를 새 주소에 맞춤 → 뒤로 가기와 같은 길)
@@ -26,12 +36,12 @@ function NavLink({ to, children }) {
 }
 
 export default function App() {
-  const [path, setPath] = useState(location.pathname)
+  const [path, setPath] = useState(cleanPath(location.pathname))
 
   // 뒤로 가기 · navigate()로 주소가 바뀌면 화면도 바꾸기
   useEffect(() => {
     function handlePopState() {
-      setPath(location.pathname)
+      setPath(cleanPath(location.pathname))
     }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
@@ -43,8 +53,8 @@ export default function App() {
   }, [path])
 
   let page
-  if (path === '/') page = <TodoPage />
-  else if (path === '/chat') page = <ChatPage />
+  if (path === TODO_PATH) page = <TodoPage />
+  else if (path === CHAT_PATH) page = <ChatPage />
   else {
     page = (
       <main>
@@ -60,8 +70,8 @@ export default function App() {
       <nav>
         <a href={`${FLASK_URL}/`}>홈</a> |
         <a href={`${FLASK_URL}/posts`}>게시판</a> |
-        <NavLink to="/">투두</NavLink> |
-        <NavLink to="/chat">챗봇</NavLink> |
+        <NavLink to={TODO_PATH}>투두</NavLink> |
+        <NavLink to={CHAT_PATH}>챗봇</NavLink> |
         {/* 로그아웃은 POST로 (다른 사이트가 링크로 몰래 로그아웃시키지 못하게, Flask와 같은 방식) */}
         <form method="post" action={`${FLASK_URL}/logout`} className="nav-form">
           <button type="submit" className="nav-link">로그아웃</button>

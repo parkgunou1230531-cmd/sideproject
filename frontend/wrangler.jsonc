@@ -1,0 +1,12 @@
+// Cloudflare 배포 설정 (npx wrangler deploy가 읽는 파일)
+{
+  "name": "sideproject",
+  "main": "worker.js",                 // 요청을 나눠 주는 코드
+  "compatibility_date": "2026-12-01",  // 이 날짜 기준의 Cloudflare 동작을 쓰기
+  "assets": {
+    "directory": "./dist",             // npm run build 결과 폴더
+    "binding": "ASSETS",               // worker.js에서 env.ASSETS로 파일을 꺼냄
+    "not_found_handling": "single-page-application",   // 없는 파일은 index.html로 (React 화면 주소용)
+    "run_worker_first": true           // 모든 요청을 worker.js가 먼저 받기 (/app이 아니면 Flask로 보내야 하니까)
+  }
+}

@@ -1,0 +1,26 @@
+// Cloudflare Worker: 들어온 요청을 주소에 따라 나눠 주기
+// - /app, /app/...  → React 화면 (npm run build로 만든 dist 폴더의 파일)
+// - 나머지 전부     → Render의 Flask 서버로 대신 전달 (로그인, 게시판, /api ...)
+// 브라우저는 Cloudflare 주소 하나만 보니까 로그인 출입증(쿠키)이 그대로 붙음
+// (내 컴퓨터에서 Vite가 /api를 Flask로 넘겨 주는 프록시와 같은 생각)
+
+const FLASK_ORIGIN = 'https://sideproject-ro6g.onrender.com'
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url)
+
+    if (url.pathname === '/app' || url.pathname.startsWith('/app/')) {
+      // 빌드 결과(dist)에는 app 폴더가 없어서 앞의 /app을 떼고 찾기
+      // 예: /app/assets/index.js → dist/assets/index.js
+      //     /app/chat → 그런 파일 없음 → index.html (React가 주소를 보고 챗봇 화면을 그림)
+      url.pathname = url.pathname.slice('/app'.length) || '/'
+      return env.ASSETS.fetch(new Request(url, request))
+    }
+
+    // Flask로 전달: 주소 뒷부분(/login?next=..)은 그대로, 앞부분만 Render 주소로
+    const target = new URL(url.pathname + url.search, FLASK_ORIGIN)
+    // redirect: 'manual' → Flask가 "다른 주소로 가세요"(302)라고 하면 따라가지 말고 브라우저에 그대로 전달
+    return fetch(new Request(target, request), { redirect: 'manual' })
+  },
+}

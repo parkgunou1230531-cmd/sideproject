@@ -43,7 +43,7 @@ Flask와 PostgreSQL로 만든 회원 기능 + 게시판 + 투두 리스트 + AI 
    ```bash
    flask --app app run --debug --port 5050
    ```
-6. (React 화면, 옮기는 중) 터미널을 하나 더 열고 실행 후 브라우저에서 http://localhost:5173 접속
+6. (React 화면, 옮기는 중) 터미널을 하나 더 열고 실행 후 브라우저에서 http://localhost:5173/app 접속 (React 화면은 `/app` 아래: 투두 `/app`, 챗봇 `/app/chat`)
    ```bash
    cd frontend
    npm install
