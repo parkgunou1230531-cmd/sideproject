@@ -11,8 +11,8 @@ export default {
     const url = new URL(request.url)
 
     // http로 오면 https 주소로 보내기 (로그인 출입증은 https에서만 오가서, http에서는 조용히 로그인이 안 됨)
-    // 내 컴퓨터 테스트(npx wrangler dev)는 http://localhost라서 빼기
-    if (url.protocol === 'http:' && url.hostname !== 'localhost') {
+    // 내 컴퓨터 테스트(npx wrangler dev)는 http://localhost(또는 127.0.0.1)라서 빼기
+    if (url.protocol === 'http:' && !['localhost', '127.0.0.1'].includes(url.hostname)) {
       url.protocol = 'https:'
       return Response.redirect(url.toString(), 301)   // 301 = 주소가 영구히 옮겨졌어요
     }
@@ -27,7 +27,11 @@ export default {
 
     // Flask로 전달: 주소 뒷부분(/login?next=..)은 그대로, 앞부분만 Render 주소로
     const target = new URL(url.pathname + url.search, FLASK_ORIGIN)
+    const forward = new Request(target, request)
+    // Flask에게 "Cloudflare를 거쳐 왔어요(같은 주소에 React 화면 /app이 있어요)"라고 알려 주기
+    // → Flask 메뉴의 투두·챗봇 링크가 React 화면으로, 로그인 뒤에는 보던 React 화면으로
+    forward.headers.set('X-React-App', '1')
     // redirect: 'manual' → Flask가 "다른 주소로 가세요"(302)라고 하면 따라가지 말고 브라우저에 그대로 전달
-    return fetch(new Request(target, request), { redirect: 'manual' })
+    return fetch(forward, { redirect: 'manual' })
   },
 }

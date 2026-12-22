@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# npx wrangler dev(Cloudflare 내 컴퓨터 테스트)가 만드는 폴더
+.wrangler

@@ -22,6 +22,40 @@ app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024  # 한 번에 받는 내용은 1M
 
 IDLE_LIMIT = 30 * 60  # '로그인 상태 유지'를 안 했으면 30분 동안 안 쓰면 로그아웃
 
+# 화면에 안 보이는 글자 (폭 0 공백 등). strip()으로는 안 지워져서 따로 빼기
+INVISIBLE = "\u200b\u200c\u200d\u2060\ufeff"
+
+
+def clean_text(value):
+    """앞뒤의 공백과 안 보이는 글자를 빼기 (공백과 안 보이는 글자가 섞여 있어도 다 빠질 때까지 반복)"""
+    before = None
+    while value != before:
+        before = value
+        value = value.strip().strip(INVISIBLE)
+    return value
+
+
+def from_cloudflare():
+    """Cloudflare(frontend/worker.js)를 거쳐 온 요청이면 True → 같은 주소의 /app에 React 화면이 있음"""
+    return request.headers.get("X-React-App") == "1"
+
+
+@app.context_processor
+def menu_links():
+    """메뉴의 투두·챗봇 링크: Cloudflare 주소에서는 React 화면(/app)으로, 아니면 Flask 화면으로"""
+    if from_cloudflare():
+        return {"todo_url": "/app", "chat_url": "/app/chat"}
+    return {"todo_url": "/todos", "chat_url": "/chat"}
+
+
+def next_url():
+    """로그인한 뒤 갈 주소: React 화면에서 ?next=/app...로 왔으면 거기로, 아니면 홈
+    /app으로 시작하는 정해진 모양만 허락 (다른 사이트 주소로 보내는 속임수 막기)"""
+    target = request.args.get("next", "")
+    if from_cloudflare() and re.fullmatch(r"/app(/[A-Za-z0-9_-]+)*/?", target):
+        return target
+    return "/"
+
 
 def is_bad_text(value):
     """DB에 저장할 수 없는 글자가 있으면 True
@@ -105,6 +139,7 @@ def api_login_required(view):
 def home():
     return render_template("index.html")
 
+
 @app.route("/signup", methods=["GET", "POST"])
 def signup():
     if "user_id" in session:   # 이미 로그인했으면 가입 화면이 필요 없음
@@ -119,7 +154,7 @@ def signup():
         username = form.get("username", "")                  # 아이디는 쓴 그대로 (공백이 있으면 아래 검사에서 거절)
         password = form.get("password", "")                  # 비밀번호는 공백도 글자라서 그대로
         password_confirm = form.get("password_confirm", "")
-        nickname = form.get("nickname", "").strip()          # 공백만 있는 닉네임 막기
+        nickname = clean_text(form.get("nickname", ""))      # 공백·안 보이는 글자만 있는 닉네임 막기
 
         if not re.fullmatch(r"[A-Za-z0-9]{4,20}", username):
             errors["username"] = "아이디는 영문/숫자 4~20자로 입력해 주세요."
@@ -158,10 +193,11 @@ def signup():
 
     return render_template("signup.html", errors=errors, form=form)
 
+
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if "user_id" in session:   # 이미 로그인했으면 로그인 화면이 필요 없음
-        return redirect("/")
+        return redirect(next_url())
 
     error = None
     username = ""
@@ -183,7 +219,7 @@ def login():
             session["nickname"] = user["nickname"]
             session.permanent = "remember" in request.form
             session["last_seen"] = time.time()
-            return redirect("/")
+            return redirect(next_url())   # React 화면에서 왔으면 그 화면으로 돌아가기
 
         error = "아이디 또는 비밀번호가 올바르지 않습니다."
 
@@ -204,8 +240,8 @@ def post_new():
 
     if request.method == "POST":
         form = request.form
-        title = form.get("title", "").strip()
-        content = form.get("content", "").strip()
+        title = clean_text(form.get("title", ""))
+        content = clean_text(form.get("content", ""))
 
         if not (1 <= len(title) <= 100):
             errors["title"] = "제목은 1~100자로 입력해 주세요."
@@ -294,8 +330,8 @@ def post_edit(post_id):
 
     if request.method == "POST":
         form = request.form
-        title = form.get("title", "").strip()
-        content = form.get("content", "").strip()
+        title = clean_text(form.get("title", ""))
+        content = clean_text(form.get("content", ""))
 
         if not (1 <= len(title) <= 100):
             errors["title"] = "제목은 1~100자로 입력해 주세요."
@@ -359,10 +395,10 @@ def read_json():
 
 
 def clean_content(value):
-    """할 일 내용 검사: 글자이고, 앞뒤 공백을 빼고 1~200자면 그 글자, 아니면 None"""
+    """할 일 내용 검사: 글자이고, 앞뒤 공백·안 보이는 글자를 빼고 1~200자면 그 글자, 아니면 None"""
     if not isinstance(value, str):
         return None
-    value = value.strip()
+    value = clean_text(value)
     return value if 1 <= len(value) <= 200 else None
 
 
@@ -611,9 +647,9 @@ def send_chat(room_id):
     if data is None:
         return jsonify({"error": "잘못된 요청입니다."}), 400
     content = data.get("content")
-    if not isinstance(content, str) or not content.strip():
+    if not isinstance(content, str) or not clean_text(content):
         return jsonify({"error": "메시지를 입력해 주세요."}), 400
-    content = content.strip()
+    content = clean_text(content)
     if len(content) > CHAT_MAX_LENGTH:
         return jsonify({"error": f"메시지는 {CHAT_MAX_LENGTH}자까지 보낼 수 있어요."}), 400
 
