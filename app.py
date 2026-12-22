@@ -42,10 +42,11 @@ def from_cloudflare():
 
 @app.context_processor
 def menu_links():
-    """메뉴의 투두·챗봇 링크: Cloudflare 주소에서는 React 화면(/app)으로, 아니면 Flask 화면으로"""
+    """메뉴의 투두·챗봇 링크: Cloudflare 주소에서는 React 화면(/app)으로, 아니면 Flask 화면으로
+    챗봇은 React 화면에만 있어서, Flask만 쓸 때(Render 주소·내 컴퓨터 5050)는 챗봇 링크를 숨김 (None)"""
     if from_cloudflare():
         return {"todo_url": "/app", "chat_url": "/app/chat"}
-    return {"todo_url": "/todos", "chat_url": "/chat"}
+    return {"todo_url": "/todos", "chat_url": None}
 
 
 def next_url():
@@ -371,10 +372,9 @@ def todo_page():
 
 
 @app.route("/chat")
-@login_required
 def chat_page():
-    """챗봇 화면 (4단계에서 만들 예정, 지금은 안내만)"""
-    return render_template("chat.html")
+    """예전 Flask 챗봇 주소: 챗봇은 React 화면(/app/chat)으로 옮김 (R5-3)"""
+    return redirect("/app/chat")
 
 
 # ---------- 투두 API (JavaScript용, JSON으로 주고받기) ----------
@@ -620,29 +620,8 @@ def api_room_send(room_id):
     return send_chat(room_id)
 
 
-# 예전 주소: '가장 최근 방'을 씀. React 화면이 방 주소로 바뀌면 (R5-3) 지울 예정
-@app.route("/api/chat")
-@api_login_required
-def api_chat_list():
-    """내 가장 최근 방의 대화 (방이 없으면 빈 대화)"""
-    with get_conn() as conn:
-        room_id = latest_room_id(conn, session["user_id"])
-        if room_id is None:
-            return jsonify({"messages": []})   # 보기만 할 때는 방을 만들지 않음
-        messages = recent_messages(conn, room_id, CHAT_HISTORY)
-    return jsonify({"messages": messages})
-
-
-@app.route("/api/chat", methods=["POST"])
-@api_login_required
-def api_chat_send():
-    """내 가장 최근 방에 메시지 보내기 (방이 없으면 저장할 때 만들기)"""
-    return send_chat(None)
-
-
 def send_chat(room_id):
-    """메시지 검사 → AI(또는 규칙 봇) 답 받기 → 내 말 + 봇 답 저장 → 둘 다 돌려주기
-    room_id가 None이면 가장 최근 방 (방이 하나도 없으면 저장할 때 새로 만듦)"""
+    """내 방(room_id)에 보내기: 메시지 검사 → AI(또는 규칙 봇) 답 받기 → 내 말 + 봇 답 저장 → 둘 다 돌려주기"""
     data = read_json()
     if data is None:
         return jsonify({"error": "잘못된 요청입니다."}), 400
@@ -655,9 +634,7 @@ def send_chat(room_id):
 
     user_id = session["user_id"]
     with get_conn() as conn:
-        if room_id is None:
-            room_id = latest_room_id(conn, user_id)   # 방이 없으면 None 그대로 → 아래 저장 때 만들기
-        elif not is_my_room(conn, user_id, room_id):
+        if not is_my_room(conn, user_id, room_id):
             return jsonify({"error": ROOM_NOT_FOUND}), 404
 
         # 1분 동안 보낸 메시지가 너무 많으면 막기 (429 = 너무 많이 보냄, 모든 방을 합쳐서 셈)
@@ -682,28 +659,19 @@ def send_chat(room_id):
         ).fetchone()
 
         # AI가 앞의 말을 기억하게 이 방의 최근 대화 (다른 방 이야기는 섞지 않기)
-        history = recent_messages(conn, room_id, AI_CONTEXT) if room_id is not None else []
+        history = recent_messages(conn, room_id, AI_CONTEXT)
 
     # AI를 기다리는 몇 초 동안 DB 연결을 붙잡고 있지 않게, with 블록 밖에서 물어보기
     if ai_enabled():
         reply = ai_reply(history + [{"role": "user", "content": content}], session["nickname"], todo_counts)
         if reply is None:
-            # 실패하면 아무것도 저장하지 않음 (방도 안 만듦) → 화면에는 안내 문구, 쓴 글은 입력칸에 남음
+            # 실패하면 아무것도 저장하지 않음 → 화면에는 안내 문구, 쓴 글은 입력칸에 남음
             return jsonify({"error": AI_FAILED}), 503
     else:
         reply = rule_reply(content, session["nickname"], todo_counts)   # 키가 없으면 규칙 봇
 
     with get_conn() as conn:
-        # with 블록 안이라 방 만들기·이름 짓기·메시지 저장이 전부 되거나 전부 안 됨
-        if room_id is None:
-            conn.execute(ROOM_LOCK_SQL, (user_id,))
-            room_id = latest_room_id(conn, user_id)   # 기다리는 사이 다른 요청이 방을 만들었을 수도 있음
-            if room_id is None:
-                room_id = conn.execute(
-                    "INSERT INTO chat_rooms (user_id) VALUES (%s) RETURNING id",
-                    (user_id,),
-                ).fetchone()["id"]
-
+        # with 블록 안이라 이름 짓기·메시지 저장이 전부 되거나 전부 안 됨
         # 방의 첫 메시지면 방 이름을 내 메시지로 ('새 대화'만 잔뜩 있으면 구별이 안 되니까)
         if room_is_empty(conn, room_id):
             conn.execute(
