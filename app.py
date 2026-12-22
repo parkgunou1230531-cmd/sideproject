@@ -259,6 +259,7 @@ def post_new():
 
     return render_template("post_form.html", errors=errors, form=form)
 
+
 @app.route("/posts/<int:post_id>")
 def post_detail(post_id):
     viewed = session.get("viewed", [])   # 이 브라우저에서 이미 본 글 번호들
@@ -287,6 +288,8 @@ def post_detail(post_id):
         abort(404)
 
     return render_template("post_detail.html", post=post)
+
+
 @app.route("/posts")
 def post_list():
     per_page = 10
@@ -506,6 +509,7 @@ def api_todo_delete(todo_id):
         return jsonify({"error": "할 일을 찾을 수 없습니다."}), 404
     return jsonify({"ok": True})
 
+
 # ---------- 챗봇 API (JavaScript용) ----------
 
 CHAT_MAX_LENGTH = 500   # 사용자 메시지 최대 글자 수
@@ -691,6 +695,110 @@ def send_chat(room_id):
 
     messages.sort(key=lambda m: m["id"])   # 번호 순서(내 말 → 봇 말)로 확실하게
     return jsonify({"room_id": room_id, "messages": messages}), 201
+
+
+
+# ---------- 댓글 API (JavaScript용, R5-5) ----------
+
+COMMENT_MAX_LENGTH = 500   # 댓글 최대 글자 수 (schema.sql의 VARCHAR(500)과 같게)
+COMMENT_PER_MINUTE = 10    # 한 사람이 1분에 쓸 수 있는 댓글 수 (도배 막기)
+POST_NOT_FOUND = "글을 찾을 수 없습니다."
+COMMENT_NOT_FOUND = "댓글을 찾을 수 없습니다."
+
+
+def comment_json(row):
+    """DB의 댓글 한 줄 → 화면에 보낼 모양
+    mine: 내가 쓴 댓글이면 True (화면에서 삭제 버튼을 보여 줄지 정할 때 씀)"""
+    return {
+        "id": row["id"],
+        "nickname": row["nickname"],
+        "content": row["content"],
+        "created_at": row["created_at"].strftime("%Y-%m-%d %H:%M"),
+        "mine": row["user_id"] == session.get("user_id"),
+    }
+
+
+@app.route("/api/posts/<int:post_id>/comments")
+def api_comment_list(post_id):
+    """글 하나의 댓글 목록 (오래된 것부터). 글처럼 로그인 안 해도 볼 수 있음"""
+    with get_conn() as conn:
+        post = conn.execute("SELECT 1 FROM posts WHERE id = %s", (post_id,)).fetchone()
+        if post is None:
+            return jsonify({"error": POST_NOT_FOUND}), 404
+        # 댓글 + 쓴 사람 닉네임 (글 상세처럼 JOIN)
+        rows = conn.execute(
+            """
+            SELECT comments.id, comments.user_id, comments.content, comments.created_at, users.nickname
+            FROM comments JOIN users ON comments.user_id = users.id
+            WHERE comments.post_id = %s
+            ORDER BY comments.id
+            """,
+            (post_id,),
+        ).fetchall()
+    return jsonify({"comments": [comment_json(row) for row in rows]})
+
+
+@app.route("/api/posts/<int:post_id>/comments", methods=["POST"])
+@api_login_required
+def api_comment_create(post_id):
+    """댓글 쓰기: 로그인한 사람만, 공백·안 보이는 글자만 있으면 안 됨, 500자까지"""
+    data = read_json()
+    if data is None:
+        return jsonify({"error": "잘못된 요청입니다."}), 400
+    content = data.get("content")
+    if not isinstance(content, str) or not clean_text(content):
+        return jsonify({"error": "댓글을 입력해 주세요."}), 400
+    content = clean_text(content)
+    if len(content) > COMMENT_MAX_LENGTH:
+        return jsonify({"error": f"댓글은 {COMMENT_MAX_LENGTH}자까지 쓸 수 있어요."}), 400
+
+    user_id = session["user_id"]
+    with get_conn() as conn:
+        # FOR KEY SHARE: 댓글을 저장하는 동안 이 글이 지워지지 않게 잠깐 붙잡기
+        # (안 그러면 그 사이에 글이 지워졌을 때 '없는 글의 댓글'이 되어 500 에러)
+        post = conn.execute(
+            "SELECT 1 FROM posts WHERE id = %s FOR KEY SHARE", (post_id,)
+        ).fetchone()
+        if post is None:
+            return jsonify({"error": POST_NOT_FOUND}), 404
+
+        # 1분 동안 쓴 댓글이 너무 많으면 막기 (429 = 너무 많이 보냄)
+        recent = conn.execute(
+            """
+            SELECT COUNT(*) AS cnt FROM comments
+            WHERE user_id = %s AND created_at > NOW() - INTERVAL '1 minute'
+            """,
+            (user_id,),
+        ).fetchone()["cnt"]
+        if recent >= COMMENT_PER_MINUTE:
+            return jsonify({"error": "댓글을 너무 빨리 쓰고 있어요. 1분 뒤에 다시 시도해 주세요."}), 429
+
+        row = conn.execute(
+            """
+            INSERT INTO comments (post_id, user_id, content) VALUES (%s, %s, %s)
+            RETURNING id, user_id, content, created_at
+            """,
+            (post_id, user_id, content),
+        ).fetchone()
+
+    row["nickname"] = session["nickname"]   # 방금 쓴 사람 = 나
+    return jsonify({"comment": comment_json(row)}), 201
+
+
+@app.route("/api/comments/<int:comment_id>", methods=["DELETE"])
+@api_login_required
+def api_comment_delete(comment_id):
+    """댓글 지우기: 내가 쓴 댓글만 (글 삭제와 같이, 남의 것이면 403)"""
+    with get_conn() as conn:
+        comment = conn.execute(
+            "SELECT user_id FROM comments WHERE id = %s", (comment_id,)
+        ).fetchone()
+        if comment is None:
+            return jsonify({"error": COMMENT_NOT_FOUND}), 404
+        if comment["user_id"] != session["user_id"]:
+            return jsonify({"error": "내가 쓴 댓글만 지울 수 있습니다."}), 403
+        conn.execute("DELETE FROM comments WHERE id = %s", (comment_id,))
+    return jsonify({"ok": True})
 
 
 # ---------- 에러 화면 ----------
