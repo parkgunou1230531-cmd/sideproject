@@ -1,5 +1,5 @@
 // 챗봇 화면 (Flask의 /api/chat/rooms 사용, 대화는 서버 DB의 대화방에 저장)
-// R5-3-1: 아직 방 목록은 없고, 가장 최근 방 하나만 씀
+// R5-3-2: 방 목록 + '새 대화' 버튼, 보고 있는 방은 주소(?room=3)에 남김
 import { useEffect, useRef, useState } from 'react'
 import { send } from './api.js'
 import LoginNeeded from './LoginNeeded.jsx'
@@ -12,50 +12,98 @@ function charCount(text) {
   return [...text].length
 }
 
+// 주소의 ?room= 값: 1 이상의 숫자면 그 숫자, 없거나 이상한 값이면 null (= 가장 최근 방)
+function roomFromUrl() {
+  const value = new URLSearchParams(location.search).get('room') ?? ''
+  return /^[1-9][0-9]{0,8}$/.test(value) ? Number(value) : null
+}
+
 export default function ChatPage() {
-  const [messages, setMessages] = useState([])      // 저장된 대화 (서버가 준 것만)
+  const [rooms, setRooms] = useState([])            // 내 방 목록 (최근에 만든 방이 위)
   const [roomId, setRoomId] = useState(null)        // 지금 보는 방 번호 (방이 하나도 없으면 null)
+  const [messages, setMessages] = useState([])      // 지금 방의 저장된 대화 (서버가 준 것만)
   const [status, setStatus] = useState('loading')   // loading / ok / login
+  const [roomLoading, setRoomLoading] = useState(false)   // 방 대화를 불러오는 중
+  const [creating, setCreating] = useState(false)   // '새 대화' 만드는 중
   const [text, setText] = useState('')              // 입력칸 글
   const [error, setError] = useState('')
   const [pending, setPending] = useState(null)      // 보내는 중인 내 글 (안 보내는 중이면 null)
   const boxRef = useRef(null)                       // 대화 상자 (맨 아래로 스크롤하려고)
   const inputRef = useRef(null)                     // 입력칸 (보낸 뒤 커서 돌려놓으려고)
+  const lastOpenRef = useRef(0)                     // 마지막으로 연 방 요청 번호 (방을 빨리 여러 번 바꿔도 마지막 방만 그리기)
 
   const count = charCount(text.trim())   // 보낼 때처럼 앞뒤 공백은 빼고 셈
   const sending = pending !== null
 
-  // 처음 들어오면: 내 방 목록 → 가장 최근 방(맨 위)의 대화 불러오기
-  useEffect(() => {
-    let ignore = false
-    async function loadMessages() {
-      try {
-        const roomsResponse = await fetch('/api/chat/rooms')
-        if (ignore) return
-        if (roomsResponse.status === 401) {
-          setStatus('login')
-          return
-        }
-        if (!roomsResponse.ok) throw new Error(`HTTP ${roomsResponse.status}`)
-        const { rooms } = await roomsResponse.json()
-        if (ignore) return
-        if (rooms.length > 0) {                     // 방이 없으면 빈 화면 (첫 메시지를 보낼 때 방을 만듦)
-          const response = await fetch(`/api/chat/rooms/${rooms[0].id}`)
-          if (!response.ok) throw new Error(`HTTP ${response.status}`)
-          const data = await response.json()
-          if (ignore) return
-          setRoomId(rooms[0].id)
-          setMessages(data.messages)
-        }
-      } catch (error) {
-        if (ignore) return
-        console.error(error)
-        setError(`대화를 불러오지 못했어요. ${RETRY}`)   // 불러오기에 실패해도 새 메시지는 보낼 수 있게
-      }
-      setStatus('ok')
+  // 내 방 목록 받기 (로그인이 풀렸으면 null)
+  async function fetchRooms() {
+    const response = await fetch('/api/chat/rooms')
+    if (response.status === 401) {
+      setStatus('login')
+      return null
     }
-    loadMessages()
-    return () => { ignore = true }
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    const data = await response.json()
+    setRooms(data.rooms)
+    return data.rooms
+  }
+
+  // 방 하나 열기: 그 방의 대화 불러오기 (id가 null이면 빈 화면)
+  async function openRoom(id) {
+    const ticket = ++lastOpenRef.current   // 이번 요청 번호
+    setRoomId(id)
+    setMessages([])
+    setError('')
+    if (id === null) return
+    setRoomLoading(true)
+    try {
+      const response = await fetch(`/api/chat/rooms/${id}`)
+      if (ticket !== lastOpenRef.current) return   // 그사이 다른 방을 눌렀으면 이 답은 버리기
+      if (response.status === 401) {
+        setStatus('login')
+        return
+      }
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      const data = await response.json()
+      if (ticket !== lastOpenRef.current) return
+      setMessages(data.messages)
+    } catch (error) {
+      console.error(error)
+      if (ticket === lastOpenRef.current) setError(`대화를 불러오지 못했어요. ${RETRY}`)
+    } finally {
+      if (ticket === lastOpenRef.current) setRoomLoading(false)
+    }
+  }
+
+  // 화면 처음 열 때 · 뒤로 가기 할 때: 방 목록 → 주소의 방(없으면 가장 최근 방) 열기
+  async function loadPage() {
+    try {
+      const list = await fetchRooms()
+      if (list === null) return
+      setStatus('ok')
+      const asked = new URLSearchParams(location.search).has('room')   // 주소에 ?room=이 있는지
+      const wanted = roomFromUrl()
+      const found = list.some((room) => room.id === wanted)
+      await openRoom(found ? wanted : (list[0]?.id ?? null))
+      if (asked && !found) {
+        // 지운 방·남의 방·이상한 번호: 주소에서 빼고 알려 주기
+        history.replaceState(null, '', location.pathname)
+        setError('대화방을 찾을 수 없어요. 가장 최근 대화를 보여 드려요.')
+      }
+    } catch (error) {
+      console.error(error)
+      setStatus('ok')
+      setError(`대화를 불러오지 못했어요. ${RETRY}`)   // 불러오기에 실패해도 새 메시지는 보낼 수 있게
+    }
+  }
+
+  useEffect(() => {
+    async function start() {
+      await loadPage()
+    }
+    start()
+    window.addEventListener('popstate', loadPage)   // 뒤로·앞으로 가기로 ?room=이 바뀌면 다시 읽기
+    return () => window.removeEventListener('popstate', loadPage)   // 정리: 듣기 그만
   }, [])
 
   // 대화나 '입력 중…'이 바뀔 때마다 대화 상자를 맨 아래로
@@ -63,6 +111,39 @@ export default function ChatPage() {
     const box = boxRef.current
     if (box) box.scrollTop = box.scrollHeight
   }, [messages, pending])
+
+  // 방 목록에서 방 누르기: 주소에 남기고(?room=) 그 방 열기
+  function changeRoom(id) {
+    if (id === roomId) return
+    history.pushState(null, '', `?room=${id}`)
+    openRoom(id)
+  }
+
+  // '새 대화' 버튼
+  async function handleNewRoom() {
+    if (creating || sending) return
+    setCreating(true)
+    try {
+      const { status, ok, data } = await send('POST', '/api/chat/rooms')
+      if (status === 401) {
+        setStatus('login')
+        return
+      }
+      if (!ok) {
+        setError(data.error ?? RETRY)
+        return
+      }
+      // 201 = 새로 만든 방 → 목록 맨 위에 추가
+      // 200 = 가장 최근 방이 아직 비어 있어서 그 방을 그대로 줌 → 목록에 이미 있음
+      setRooms((prev) => (prev.some((room) => room.id === data.room.id) ? prev : [data.room, ...prev]))
+      changeRoom(data.room.id)
+      inputRef.current?.focus()
+    } catch {
+      setError(RETRY)
+    } finally {
+      setCreating(false)
+    }
+  }
 
   // 서버에 보내기: 성공이면 '', 실패면 안내 문구
   async function sendMessage(content) {
@@ -77,8 +158,11 @@ export default function ChatPage() {
         }
         if (!created.ok) return RETRY
         id = created.data.room.id
+        setRooms([created.data.room])
         setRoomId(id)
+        history.replaceState(null, '', `?room=${id}`)
       }
+      const firstMessage = messages.length === 0   // 첫 메시지면 서버가 방 이름을 지어 줌
       const { status, ok, data } = await send('POST', `/api/chat/rooms/${id}`, { content })
       if (status === 401) {
         setStatus('login')
@@ -86,6 +170,7 @@ export default function ChatPage() {
       }
       if (!ok) return data.error ?? RETRY   // 400, 404(방 없음), 429(너무 빨리 보냄), 503(AI 실패)
       setMessages((prev) => [...prev, ...data.messages])   // 저장된 내 말 + 봇 답
+      if (firstMessage) fetchRooms().catch(() => {})       // 바뀐 방 이름 받아 오기 (실패해도 대화는 이미 저장됨)
       return ''
     } catch {
       return RETRY
@@ -94,7 +179,7 @@ export default function ChatPage() {
 
   async function handleSubmit(event) {
     event.preventDefault()
-    if (sending) return                     // 봇이 답하는 중이면 Enter·버튼 연타 무시
+    if (sending || roomLoading) return      // 봇이 답하는 중·방을 불러오는 중이면 Enter·버튼 연타 무시
     const content = text.trim()
     if (content === '') {
       setError('메시지를 입력해 주세요.')
@@ -138,9 +223,32 @@ export default function ChatPage() {
   return (
     <main>
       <h1>챗봇</h1>
+      {/* 방 목록: 투두 필터 버튼과 같은 모양 (지금 방만 하늘색) */}
+      <div className="filters">
+        <button type="button" onClick={handleNewRoom} disabled={creating || sending}>
+          + 새 대화
+        </button>
+        {rooms.map((room) => (
+          // aria-pressed: 지금 보고 있는 방이라고 화면 읽기 프로그램에 알려 줌
+          <button
+            key={room.id}
+            type="button"
+            className={room.id === roomId ? 'active' : 'secondary'}
+            aria-pressed={room.id === roomId}
+            onClick={() => changeRoom(room.id)}
+            disabled={sending}               // 답을 기다리는 동안 방을 바꾸면 답이 엉뚱한 방에 보일 수 있어서 잠금
+          >
+            {room.title}
+          </button>
+        ))}
+      </div>
+
       {/* role="log": 새 말풍선이 생기면 화면 읽기 프로그램이 읽어 줌 */}
       <div className="chat-box" ref={boxRef} role="log">
-        {messages.length === 0 && !sending && <p className="chat-empty">무엇이든 물어보세요! 🤖</p>}
+        {roomLoading && <p className="chat-empty">불러오는 중…</p>}
+        {!roomLoading && messages.length === 0 && !sending && (
+          <p className="chat-empty">무엇이든 물어보세요! 🤖</p>
+        )}
         {messages.map((message) => (
           // className: 'chat-msg user'(내 말, 오른쪽) 또는 'chat-msg bot'(봇 말, 왼쪽)
           <div key={message.id} className={`chat-msg ${message.role}`}>
@@ -170,7 +278,7 @@ export default function ChatPage() {
           }}
           onKeyDown={handleKeyDown}
         />
-        <button type="submit" disabled={sending}>{sending ? '보내는 중…' : '보내기'}</button>
+        <button type="submit" disabled={sending || roomLoading}>{sending ? '보내는 중…' : '보내기'}</button>
       </form>
       <p className="chat-info">
         {error && <span className="chat-error">{error}</span>}
