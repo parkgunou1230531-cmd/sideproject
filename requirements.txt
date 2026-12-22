@@ -9,3 +9,4 @@ psycopg-binary==3.3.10
 python-dotenv==1.2.4
 Werkzeug==3.1.9
 google-genai==3.11.1
+gunicorn==27.0.1

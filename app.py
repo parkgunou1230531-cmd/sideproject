@@ -13,8 +13,11 @@ from db import get_conn
 
 app = Flask(__name__)
 app.permanent_session_lifetime = timedelta(days=7)  # 로그인 상태 유지 기간
-app.secret_key = os.environ["SECRET_KEY"]  # 세션 출입증에 찍는 도장
+app.secret_key = os.environ["ㅁSECRET_KEY"]  # 세션 출입증에 찍는 도장
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"  # 다른 사이트에서 보낸 POST에는 출입증을 안 붙임
+# Render(배포 서버)에서는 출입증을 HTTPS(자물쇠 연결)로만 보내기. 내 컴퓨터(http://localhost)에서는 끔
+# RENDER 환경변수는 Render가 알아서 "true"로 넣어 줌
+app.config["SESSION_COOKIE_SECURE"] = os.environ.get("RENDER") == "true"
 app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024  # 한 번에 받는 내용은 1MB까지 (거대한 글로 서버·DB 채우기 방지)
 
 IDLE_LIMIT = 30 * 60  # '로그인 상태 유지'를 안 했으면 30분 동안 안 쓰면 로그아웃
