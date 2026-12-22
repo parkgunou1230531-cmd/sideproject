@@ -10,6 +10,13 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url)
 
+    // http로 오면 https 주소로 보내기 (로그인 출입증은 https에서만 오가서, http에서는 조용히 로그인이 안 됨)
+    // 내 컴퓨터 테스트(npx wrangler dev)는 http://localhost라서 빼기
+    if (url.protocol === 'http:' && url.hostname !== 'localhost') {
+      url.protocol = 'https:'
+      return Response.redirect(url.toString(), 301)   // 301 = 주소가 영구히 옮겨졌어요
+    }
+
     if (url.pathname === '/app' || url.pathname.startsWith('/app/')) {
       // 빌드 결과(dist)에는 app 폴더가 없어서 앞의 /app을 떼고 찾기
       // 예: /app/assets/index.js → dist/assets/index.js
