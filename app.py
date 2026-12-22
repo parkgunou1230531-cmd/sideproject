@@ -624,6 +624,21 @@ def api_room_send(room_id):
     return send_chat(room_id)
 
 
+@app.route("/api/chat/rooms/<int:room_id>", methods=["DELETE"])
+@api_login_required
+def api_room_delete(room_id):
+    """내 방 지우기. 방의 대화도 같이 지워짐 (chat_messages의 ON DELETE CASCADE)
+    남의 방·없는 방은 404 (남의 방이 있는지조차 안 알려 줌)"""
+    with get_conn() as conn:
+        deleted = conn.execute(
+            "DELETE FROM chat_rooms WHERE id = %s AND user_id = %s RETURNING id",
+            (room_id, session["user_id"]),
+        ).fetchone()
+    if deleted is None:
+        return jsonify({"error": ROOM_NOT_FOUND}), 404
+    return jsonify({"ok": True})
+
+
 def send_chat(room_id):
     """내 방(room_id)에 보내기: 메시지 검사 → AI(또는 규칙 봇) 답 받기 → 내 말 + 봇 답 저장 → 둘 다 돌려주기"""
     data = read_json()
@@ -676,6 +691,15 @@ def send_chat(room_id):
 
     with get_conn() as conn:
         # with 블록 안이라 이름 짓기·메시지 저장이 전부 되거나 전부 안 됨
+        # AI를 기다리는 사이 방이 지워졌을 수 있어서 다시 확인
+        # FOR KEY SHARE: 저장하는 동안 방이 지워지지 않게 붙잡기 (안 그러면 '없는 방의 메시지'가 되어 500 에러)
+        room = conn.execute(
+            "SELECT 1 FROM chat_rooms WHERE id = %s AND user_id = %s FOR KEY SHARE",
+            (room_id, user_id),
+        ).fetchone()
+        if room is None:
+            return jsonify({"error": ROOM_NOT_FOUND}), 404
+
         # 방의 첫 메시지면 방 이름을 내 메시지로 ('새 대화'만 잔뜩 있으면 구별이 안 되니까)
         if room_is_empty(conn, room_id):
             conn.execute(
