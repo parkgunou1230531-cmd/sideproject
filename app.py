@@ -87,6 +87,7 @@ def login_required(view):
         return view(*args, **kwargs)
     return wrapper
 
+
 def api_login_required(view):
     """API용 문지기: 로그인 안 했으면 로그인 화면 대신 401 + JSON"""
     @wraps(view)
@@ -472,7 +473,9 @@ CHAT_MAX_LENGTH = 500   # 사용자 메시지 최대 글자 수
 CHAT_HISTORY = 100      # 화면에 불러오는 최근 대화 수
 AI_CONTEXT = 20         # AI에게 같이 보내는 최근 대화 수 (앞의 말을 기억하게, 너무 많으면 느리고 비쌈)
 CHAT_PER_MINUTE = 10    # 한 사람이 1분에 보낼 수 있는 메시지 수 (AI 무료 한도·요금 아끼기)
+ROOM_TITLE_LENGTH = 30  # 방 이름 = 첫 메시지의 앞 30자
 AI_FAILED = "AI가 지금 대답하지 못했어요. 잠시 후 다시 시도해 주세요."
+ROOM_NOT_FOUND = "대화방을 찾을 수 없습니다."
 
 # 같은 사람의 '방 만들기'는 한 번에 하나씩 (동시에 두 번 보내도 방이 두 개 생기지 않게)
 # 앞의 1은 투두 자물쇠, 2는 챗봇 방 자물쇠 (서로 다른 자물쇠)
@@ -487,34 +490,120 @@ def latest_room_id(conn, user_id):
     ).fetchone()
     return room["id"] if room else None
 
+
+def is_my_room(conn, user_id, room_id):
+    """내 방이면 True (다른 사람 방이거나 없는 방이면 False)"""
+    room = conn.execute(
+        "SELECT 1 FROM chat_rooms WHERE id = %s AND user_id = %s",
+        (room_id, user_id),
+    ).fetchone()
+    return room is not None
+
+
+def room_is_empty(conn, room_id):
+    """방에 대화가 하나도 없으면 True"""
+    message = conn.execute(
+        "SELECT 1 FROM chat_messages WHERE room_id = %s LIMIT 1", (room_id,)
+    ).fetchone()
+    return message is None
+
+
+def recent_messages(conn, room_id, limit):
+    """방의 최근 대화 limit개를 오래된 것부터"""
+    # 안쪽: 최신 limit개를 고르고 (DESC + LIMIT) → 바깥: 다시 오래된 순서로 (위에서 아래로 읽게)
+    return conn.execute(
+        """
+        SELECT id, role, content FROM (
+            SELECT id, role, content FROM chat_messages
+            WHERE room_id = %s
+            ORDER BY id DESC
+            LIMIT %s
+        ) AS recent
+        ORDER BY id
+        """,
+        (room_id, limit),
+    ).fetchall()
+
+
+def make_title(content):
+    """메시지로 방 이름 만들기: 줄바꿈·여러 칸 공백은 한 칸으로, 앞 30자만"""
+    return " ".join(content.split())[:ROOM_TITLE_LENGTH]
+
+
+@app.route("/api/chat/rooms")
+@api_login_required
+def api_room_list():
+    """내 대화방 목록 (최근에 만든 방이 위로)"""
+    with get_conn() as conn:
+        rooms = conn.execute(
+            "SELECT id, title FROM chat_rooms WHERE user_id = %s ORDER BY id DESC",
+            (session["user_id"],),
+        ).fetchall()
+    return jsonify({"rooms": rooms})
+
+
+@app.route("/api/chat/rooms", methods=["POST"])
+@api_login_required
+def api_room_create():
+    """새 대화방 만들기. 가장 최근 방이 아직 비어 있으면 새로 만들지 않고 그 방을 돌려줌
+    ('새 대화' 버튼 연타로 빈 방이 잔뜩 생기지 않게)"""
+    user_id = session["user_id"]
+    with get_conn() as conn:
+        conn.execute(ROOM_LOCK_SQL, (user_id,))
+        room_id = latest_room_id(conn, user_id)
+        if room_id is not None and room_is_empty(conn, room_id):
+            room = conn.execute(
+                "SELECT id, title FROM chat_rooms WHERE id = %s", (room_id,)
+            ).fetchone()
+            return jsonify({"room": room}), 200      # 200 = 이미 있는 방
+        room = conn.execute(
+            "INSERT INTO chat_rooms (user_id) VALUES (%s) RETURNING id, title",
+            (user_id,),
+        ).fetchone()
+    return jsonify({"room": room}), 201              # 201 = 새로 만듦
+
+
+@app.route("/api/chat/rooms/<int:room_id>")
+@api_login_required
+def api_room_messages(room_id):
+    """내 방 하나의 대화 중 최근 100개를 오래된 것부터"""
+    with get_conn() as conn:
+        if not is_my_room(conn, session["user_id"], room_id):
+            return jsonify({"error": ROOM_NOT_FOUND}), 404   # 남의 방도 '없음'으로 (있는지조차 안 알려 줌)
+        messages = recent_messages(conn, room_id, CHAT_HISTORY)
+    return jsonify({"messages": messages})
+
+
+@app.route("/api/chat/rooms/<int:room_id>", methods=["POST"])
+@api_login_required
+def api_room_send(room_id):
+    """내 방 하나에 메시지 보내기"""
+    return send_chat(room_id)
+
+
+# 예전 주소: '가장 최근 방'을 씀. React 화면이 방 주소로 바뀌면 (R5-3) 지울 예정
 @app.route("/api/chat")
 @api_login_required
 def api_chat_list():
-    """내 가장 최근 방의 대화 중 최근 100개를 오래된 것부터 (방 고르기는 다음 단계에서)"""
+    """내 가장 최근 방의 대화 (방이 없으면 빈 대화)"""
     with get_conn() as conn:
         room_id = latest_room_id(conn, session["user_id"])
         if room_id is None:
-            return jsonify({"messages": []})   # 아직 방이 없으면 빈 대화 (보기만 할 때는 방을 만들지 않음)
-        # 안쪽: 최신 100개를 고르고 (DESC + LIMIT) → 바깥: 다시 오래된 순서로 (위에서 아래로 읽게)
-        messages = conn.execute(
-            """
-            SELECT id, role, content FROM (
-                SELECT id, role, content FROM chat_messages
-                WHERE room_id = %s
-                ORDER BY id DESC
-                LIMIT %s
-            ) AS recent
-            ORDER BY id
-            """,
-            (room_id, CHAT_HISTORY),
-        ).fetchall()
+            return jsonify({"messages": []})   # 보기만 할 때는 방을 만들지 않음
+        messages = recent_messages(conn, room_id, CHAT_HISTORY)
     return jsonify({"messages": messages})
 
 
 @app.route("/api/chat", methods=["POST"])
 @api_login_required
 def api_chat_send():
-    """내 메시지 검사 → AI(또는 규칙 봇) 답 받기 → 내 말 + 봇 답 저장 → 둘 다 돌려주기"""
+    """내 가장 최근 방에 메시지 보내기 (방이 없으면 저장할 때 만들기)"""
+    return send_chat(None)
+
+
+def send_chat(room_id):
+    """메시지 검사 → AI(또는 규칙 봇) 답 받기 → 내 말 + 봇 답 저장 → 둘 다 돌려주기
+    room_id가 None이면 가장 최근 방 (방이 하나도 없으면 저장할 때 새로 만듦)"""
     data = read_json()
     if data is None:
         return jsonify({"error": "잘못된 요청입니다."}), 400
@@ -527,7 +616,12 @@ def api_chat_send():
 
     user_id = session["user_id"]
     with get_conn() as conn:
-        # 1분 동안 보낸 메시지가 너무 많으면 막기 (429 = 너무 많이 보냄)
+        if room_id is None:
+            room_id = latest_room_id(conn, user_id)   # 방이 없으면 None 그대로 → 아래 저장 때 만들기
+        elif not is_my_room(conn, user_id, room_id):
+            return jsonify({"error": ROOM_NOT_FOUND}), 404
+
+        # 1분 동안 보낸 메시지가 너무 많으면 막기 (429 = 너무 많이 보냄, 모든 방을 합쳐서 셈)
         recent = conn.execute(
             """
             SELECT COUNT(*) AS cnt FROM chat_messages
@@ -537,15 +631,6 @@ def api_chat_send():
         ).fetchone()["cnt"]
         if recent >= CHAT_PER_MINUTE:
             return jsonify({"error": "메시지를 너무 빨리 보내고 있어요. 1분 뒤에 다시 시도해 주세요."}), 429
-
-        # 내 가장 최근 방에 보내기 (방이 하나도 없으면 '새 대화' 방을 만들어서)
-        conn.execute(ROOM_LOCK_SQL, (user_id,))
-        room_id = latest_room_id(conn, user_id)
-        if room_id is None:
-            room_id = conn.execute(
-                "INSERT INTO chat_rooms (user_id) VALUES (%s) RETURNING id",
-                (user_id,),
-            ).fetchone()["id"]
 
         # 봇이 '할 일' 질문에 답할 때 쓸 내 할 일 개수
         todo_counts = conn.execute(
@@ -557,28 +642,37 @@ def api_chat_send():
             (user_id,),
         ).fetchone()
 
-        # AI가 앞의 말을 기억하게 이 방의 최근 대화를 오래된 순서로 (다른 방 이야기는 섞지 않기)
-        history = conn.execute(
-            """
-            SELECT role, content FROM (
-                SELECT id, role, content FROM chat_messages
-                WHERE room_id = %s ORDER BY id DESC LIMIT %s
-            ) AS recent ORDER BY id
-            """,
-            (room_id, AI_CONTEXT),
-        ).fetchall()
+        # AI가 앞의 말을 기억하게 이 방의 최근 대화 (다른 방 이야기는 섞지 않기)
+        history = recent_messages(conn, room_id, AI_CONTEXT) if room_id is not None else []
 
     # AI를 기다리는 몇 초 동안 DB 연결을 붙잡고 있지 않게, with 블록 밖에서 물어보기
     if ai_enabled():
         reply = ai_reply(history + [{"role": "user", "content": content}], session["nickname"], todo_counts)
         if reply is None:
-            # 실패하면 아무것도 저장하지 않음 → 화면에는 안내 문구, 쓴 글은 입력칸에 남음
+            # 실패하면 아무것도 저장하지 않음 (방도 안 만듦) → 화면에는 안내 문구, 쓴 글은 입력칸에 남음
             return jsonify({"error": AI_FAILED}), 503
     else:
         reply = rule_reply(content, session["nickname"], todo_counts)   # 키가 없으면 규칙 봇
 
     with get_conn() as conn:
-        # 내 메시지와 봇 답을 한 번에 저장 (with 블록 안이라 둘 중 하나만 저장되는 일 없음)
+        # with 블록 안이라 방 만들기·이름 짓기·메시지 저장이 전부 되거나 전부 안 됨
+        if room_id is None:
+            conn.execute(ROOM_LOCK_SQL, (user_id,))
+            room_id = latest_room_id(conn, user_id)   # 기다리는 사이 다른 요청이 방을 만들었을 수도 있음
+            if room_id is None:
+                room_id = conn.execute(
+                    "INSERT INTO chat_rooms (user_id) VALUES (%s) RETURNING id",
+                    (user_id,),
+                ).fetchone()["id"]
+
+        # 방의 첫 메시지면 방 이름을 내 메시지로 ('새 대화'만 잔뜩 있으면 구별이 안 되니까)
+        if room_is_empty(conn, room_id):
+            conn.execute(
+                "UPDATE chat_rooms SET title = %s WHERE id = %s",
+                (make_title(content), room_id),
+            )
+
+        # 내 메시지와 봇 답을 한 번에 저장
         messages = conn.execute(
             """
             INSERT INTO chat_messages (user_id, room_id, role, content)
@@ -589,7 +683,7 @@ def api_chat_send():
         ).fetchall()
 
     messages.sort(key=lambda m: m["id"])   # 번호 순서(내 말 → 봇 말)로 확실하게
-    return jsonify({"messages": messages}), 201
+    return jsonify({"room_id": room_id, "messages": messages}), 201
 
 
 # ---------- 에러 화면 ----------
