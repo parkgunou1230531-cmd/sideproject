@@ -3,16 +3,20 @@
 Flask와 PostgreSQL로 만든 회원 기능 + 게시판 + 투두 리스트 + AI 챗봇 웹 서비스입니다.
 웹 서비스가 브라우저 → 서버 → DB로 어떻게 동작하는지 직접 만들면서 공부하기 위해 시작했습니다.
 
-**배포 주소: https://sideproject-ro6g.onrender.com**
+**배포 주소: https://sideproject.parkgunou1230531.workers.dev** (React 화면은 [/app](https://sideproject.parkgunou1230531.workers.dev/app))
+- Cloudflare가 `/app`은 React 화면을 주고, 나머지(로그인·게시판·`/api`)는 Render의 Flask 서버로 대신 전달해요. 주소가 하나라서 로그인이 그대로 이어져요.
+- 이 주소에서는 메뉴의 투두·챗봇이 React 화면으로 가고, React 화면에서 로그인하러 가면 로그인한 뒤 보던 화면으로 돌아와요.
+- Flask 서버만 따로: https://sideproject-ro6g.onrender.com
 - 무료 서버라서 15분 동안 아무도 안 쓰면 잠들어요. 그다음 첫 접속은 50초쯤 걸릴 수 있어요.
 - 배포 사이트는 DB가 따로라서 계정을 새로 만들어야 해요.
 
 ## 기술 스택
 - Frontend: HTML, CSS, JavaScript (Jinja2 템플릿, 투두·챗봇·회원가입 검사는 JavaScript)
+- Frontend (옮기는 중): React + Vite (`frontend/` 폴더, 투두·챗봇 화면)
 - Backend: Python, Flask
 - Database: PostgreSQL
 - AI: Google Gemini API (`google-genai`)
-- 배포: Render (Flask 서버, `gunicorn`) + Neon (PostgreSQL), 둘 다 싱가포르 지역·무료
+- 배포: Cloudflare Workers (React 화면 + 요청 전달, `frontend/worker.js`) + Render (Flask 서버, `gunicorn`) + Neon (PostgreSQL), 모두 무료
 
 ## 실행 방법
 
@@ -76,6 +80,7 @@ Flask와 PostgreSQL로 만든 회원 기능 + 게시판 + 투두 리스트 + AI 
 - 모든 페이지 위에 메뉴(nav), 휴대폰 화면에서도 읽기 편하게
 - 에러 화면(403·404·405 등)은 한국어 안내 + 메뉴, API 주소는 JSON으로 에러 응답
 - 한 번에 보낼 수 있는 내용은 1MB까지, DB에 저장할 수 없는 글자(NUL 등)는 400으로 거절
+- 공백이나 눈에 안 보이는 글자(폭 0 공백 등)만 있는 입력은 빈칸으로 보고 막음 (닉네임·글·할 일·챗봇)
 
 ### 3단계: 투두 리스트 ✅ (JavaScript)
 - 로그인한 사람만, 내 할 일만 보임 (다른 사람 할 일은 DB에서부터 안 가져옴)
@@ -152,3 +157,7 @@ Flask와 PostgreSQL로 만든 회원 기능 + 게시판 + 투두 리스트 + AI 
 - **원인:** 시간 초과는 Google 에러가 아니라 인터넷 연결 라이브러리의 에러(`ConnectTimeout`)라서 종류가 달랐다. 또 `app.py`는 `chatbot.py`를 `db.py`(여기서 `.env`를 읽음)보다 먼저 불러온다. 그래서 실험해 보니 `chatbot.py` 맨 위에서 키를 읽으면 "키 없음"(`False`)이 나왔다.
 - **해결:** AI 호출은 `except Exception`으로 어떤 실패든 잡아서 503과 안내 문구를 보냈다. 키는 함수 안에서 읽게 바꿨다. 외부 서비스는 "잘 될 때"보다 "실패할 때"를 더 많이 실험해야 한다는 것을 배웠다.
 
+### 11. 배포 사이트에서 로그인 버튼을 눌러도 로그인이 안 됨 (에러 문구도 없음)
+- **문제:** Cloudflare 주소를 `http://`로 열고 로그인하면, 아이디·비밀번호가 맞는데도 다시 로그인 안 된 화면이 나왔다. 에러 문구가 없어서 무엇이 틀렸는지 알 수 없었다.
+- **원인:** 배포 서버는 로그인 출입증(세션 쿠키)을 `Secure`로 줘서 https에서만 오간다. Cloudflare는 http로 온 요청을 https로 바꿔 주지 않아서, http에서는 출입증이 저장되지 않았다.
+- **해결:** `frontend/worker.js`에서 http로 오면 같은 주소의 https로 보내게(301) 했다. 내 컴퓨터 테스트(`localhost`, `127.0.0.1`)는 https가 없어서 빼 두었다. 배포 뒤 검사 스크립트로 http 접속도 같이 확인했다. 에러가 안 나는 실패가 더 찾기 어렵다는 것을 배웠다.
