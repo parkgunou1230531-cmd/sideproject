@@ -1,5 +1,5 @@
 // 챗봇 화면 (Flask의 /api/chat/rooms 사용, 대화는 서버 DB의 대화방에 저장)
-// R5-3: 방 목록 + '새 대화' 버튼, 보고 있는 방은 주소(?room=3)에 남김
+// R5-3: 방 목록 + '새 대화' 버튼, 보고 있는 방은 주소(?room=3)에 남김, '이 대화 지우기' 버튼
 import { useEffect, useRef, useState } from 'react'
 import { send } from './api.js'
 import LoginNeeded from './LoginNeeded.jsx'
@@ -25,6 +25,7 @@ export default function ChatPage() {
   const [status, setStatus] = useState('loading')   // loading / ok / login
   const [roomLoading, setRoomLoading] = useState(false)   // 방 대화를 불러오는 중
   const [creating, setCreating] = useState(false)   // '새 대화' 만드는 중
+  const [deleting, setDeleting] = useState(false)   // 방 지우는 중
   const [text, setText] = useState('')              // 입력칸 글
   const [error, setError] = useState('')
   const [pending, setPending] = useState(null)      // 보내는 중인 내 글 (안 보내는 중이면 null)
@@ -35,6 +36,7 @@ export default function ChatPage() {
 
   const count = charCount(text.trim())   // 보낼 때처럼 앞뒤 공백은 빼고 셈
   const sending = pending !== null
+  const busy = sending || deleting   // 보내는 중·지우는 중에는 방 바꾸기·새 대화·보내기 막기
 
   // 내 방 목록 받기 (로그인이 풀렸으면 null)
   async function fetchRooms() {
@@ -127,7 +129,7 @@ export default function ChatPage() {
 
   // '새 대화' 버튼
   async function handleNewRoom() {
-    if (creating || sending) return
+    if (creating || busy) return
     setCreating(true)
     try {
       const { status, ok, data } = await send('POST', '/api/chat/rooms')
@@ -148,6 +150,38 @@ export default function ChatPage() {
       setError(RETRY)
     } finally {
       setCreating(false)
+    }
+  }
+
+  // '이 대화 지우기' 버튼: 확인 창 → 서버에서 지우기 → 목록에서 빼고 가장 최근 방 열기
+  async function handleDeleteRoom() {
+    const id = roomId                       // 지우는 동안 roomId가 바뀌어도 처음 누른 방을 지우게
+    if (id === null || busy) return
+    const room = rooms.find((item) => item.id === id)
+    if (!confirm(`'${room?.title ?? '이 대화'}' 대화를 지울까요?\n지운 대화는 되돌릴 수 없어요.`)) return
+    setDeleting(true)
+    setError('')
+    try {
+      const { status, ok, data } = await send('DELETE', `/api/chat/rooms/${id}`)
+      if (status === 401) {
+        setStatus('login')
+        return
+      }
+      // 404 = 다른 탭에서 이미 지운 방 → 지운 것과 같으니 목록에서만 빼기
+      if (!ok && status !== 404) {
+        setError(data.error ?? RETRY)
+        return
+      }
+      const rest = rooms.filter((item) => item.id !== id)
+      const next = rest[0]?.id ?? null      // 남은 방 중 가장 최근 방 (없으면 빈 화면)
+      setRooms(rest)
+      // replaceState: 지운 방 주소를 새 주소로 바꿔치기 (뒤로 가기로 지운 방에 다시 오지 않게)
+      history.replaceState(null, '', next === null ? location.pathname : `?room=${next}`)
+      await openRoom(next)
+    } catch {
+      setError(RETRY)
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -185,7 +219,7 @@ export default function ChatPage() {
 
   async function handleSubmit(event) {
     event.preventDefault()
-    if (sending || roomLoading) return      // 봇이 답하는 중·방을 불러오는 중이면 Enter·버튼 연타 무시
+    if (busy || roomLoading) return         // 봇이 답하는 중·방을 지우는 중·방을 불러오는 중이면 Enter·버튼 연타 무시
     const content = text.trim()
     if (content === '') {
       setError('메시지를 입력해 주세요.')
@@ -231,7 +265,7 @@ export default function ChatPage() {
       <h1>챗봇</h1>
       {/* '새 대화'는 왼쪽에 고정, 방 목록은 많아지면 옆으로 스크롤 (꾸미기는 index.css의 R5-3) */}
       <div className="chat-rooms-bar">
-        <button type="button" className="chat-new" onClick={handleNewRoom} disabled={creating || sending}>
+        <button type="button" className="chat-new" onClick={handleNewRoom} disabled={creating || busy}>
           + 새 대화
         </button>
         <div className="chat-rooms" ref={roomsRef}>
@@ -245,13 +279,22 @@ export default function ChatPage() {
               aria-pressed={room.id === roomId}
               title={room.title}
               onClick={() => changeRoom(room.id)}
-              disabled={sending}               // 답을 기다리는 동안 방을 바꾸면 답이 엉뚱한 방에 보일 수 있어서 잠금
+              disabled={busy}                  // 답을 기다리는 동안 방을 바꾸면 답이 엉뚱한 방에 보일 수 있어서 잠금
             >
               {room.title}
             </button>
           ))}
         </div>
       </div>
+
+      {/* 지금 보고 있는 방이 있을 때만 '이 대화 지우기' */}
+      {roomId !== null && (
+        <div className="chat-tools">
+          <button type="button" className="chat-delete" onClick={handleDeleteRoom} disabled={busy || roomLoading}>
+            {deleting ? '지우는 중…' : '이 대화 지우기'}
+          </button>
+        </div>
+      )}
 
       {/* role="log": 새 말풍선이 생기면 화면 읽기 프로그램이 읽어 줌 */}
       <div className="chat-box" ref={boxRef} role="log">
@@ -288,7 +331,7 @@ export default function ChatPage() {
           }}
           onKeyDown={handleKeyDown}
         />
-        <button type="submit" disabled={sending || roomLoading}>{sending ? '보내는 중…' : '보내기'}</button>
+        <button type="submit" disabled={busy || roomLoading}>{sending ? '보내는 중…' : '보내기'}</button>
       </form>
       <p className="chat-info">
         {error && <span className="chat-error">{error}</span>}

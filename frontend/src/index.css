@@ -287,3 +287,18 @@ textarea {
   color: #0ea5e9;
   border: 1px solid #0ea5e9;
 }
+
+/* R5-3-6: '이 대화 지우기' (빨간 글자만, 실수로 누르지 않게 작고 오른쪽에) */
+.chat-tools {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 4px;
+}
+
+.chat-delete {
+  background: none;
+  color: #dc2626;
+  padding: 2px 4px;
+  margin-right: 0;
+  font-size: 14px;
+}
