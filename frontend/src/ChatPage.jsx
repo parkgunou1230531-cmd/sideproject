@@ -1,5 +1,5 @@
 // 챗봇 화면 (Flask의 /api/chat/rooms 사용, 대화는 서버 DB의 대화방에 저장)
-// R5-3-2: 방 목록 + '새 대화' 버튼, 보고 있는 방은 주소(?room=3)에 남김
+// R5-3: 방 목록 + '새 대화' 버튼, 보고 있는 방은 주소(?room=3)에 남김
 import { useEffect, useRef, useState } from 'react'
 import { send } from './api.js'
 import LoginNeeded from './LoginNeeded.jsx'
@@ -30,6 +30,7 @@ export default function ChatPage() {
   const [pending, setPending] = useState(null)      // 보내는 중인 내 글 (안 보내는 중이면 null)
   const boxRef = useRef(null)                       // 대화 상자 (맨 아래로 스크롤하려고)
   const inputRef = useRef(null)                     // 입력칸 (보낸 뒤 커서 돌려놓으려고)
+  const roomsRef = useRef(null)                     // 방 목록 줄 (지금 방이 보이게 옆으로 스크롤하려고)
   const lastOpenRef = useRef(0)                     // 마지막으로 연 방 요청 번호 (방을 빨리 여러 번 바꿔도 마지막 방만 그리기)
 
   const count = charCount(text.trim())   // 보낼 때처럼 앞뒤 공백은 빼고 셈
@@ -111,6 +112,11 @@ export default function ChatPage() {
     const box = boxRef.current
     if (box) box.scrollTop = box.scrollHeight
   }, [messages, pending])
+
+  // 지금 방이 바뀌면 그 방 버튼이 보이게 방 목록을 옆으로 스크롤 (예: ?room=으로 오래된 방을 열었을 때)
+  useEffect(() => {
+    roomsRef.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [roomId, rooms])
 
   // 방 목록에서 방 누르기: 주소에 남기고(?room=) 그 방 열기
   function changeRoom(id) {
@@ -223,24 +229,28 @@ export default function ChatPage() {
   return (
     <main>
       <h1>챗봇</h1>
-      {/* 방 목록: 투두 필터 버튼과 같은 모양 (지금 방만 하늘색) */}
-      <div className="filters">
-        <button type="button" onClick={handleNewRoom} disabled={creating || sending}>
+      {/* '새 대화'는 왼쪽에 고정, 방 목록은 많아지면 옆으로 스크롤 (꾸미기는 index.css의 R5-3) */}
+      <div className="chat-rooms-bar">
+        <button type="button" className="chat-new" onClick={handleNewRoom} disabled={creating || sending}>
           + 새 대화
         </button>
-        {rooms.map((room) => (
-          // aria-pressed: 지금 보고 있는 방이라고 화면 읽기 프로그램에 알려 줌
-          <button
-            key={room.id}
-            type="button"
-            className={room.id === roomId ? 'active' : 'secondary'}
-            aria-pressed={room.id === roomId}
-            onClick={() => changeRoom(room.id)}
-            disabled={sending}               // 답을 기다리는 동안 방을 바꾸면 답이 엉뚱한 방에 보일 수 있어서 잠금
-          >
-            {room.title}
-          </button>
-        ))}
+        <div className="chat-rooms" ref={roomsRef}>
+          {rooms.map((room) => (
+            // aria-pressed: 지금 보고 있는 방이라고 화면 읽기 프로그램에 알려 줌
+            // title: 이름이 길어서 '…'으로 잘리면 마우스를 올렸을 때 전체 이름 보여 주기
+            <button
+              key={room.id}
+              type="button"
+              className={room.id === roomId ? 'active' : 'secondary'}
+              aria-pressed={room.id === roomId}
+              title={room.title}
+              onClick={() => changeRoom(room.id)}
+              disabled={sending}               // 답을 기다리는 동안 방을 바꾸면 답이 엉뚱한 방에 보일 수 있어서 잠금
+            >
+              {room.title}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* role="log": 새 말풍선이 생기면 화면 읽기 프로그램이 읽어 줌 */}

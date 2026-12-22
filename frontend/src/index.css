@@ -253,3 +253,37 @@ textarea {
   color: #dc2626;
   font-weight: bold;
 }
+
+/* R5-3: 챗봇 방 목록 */
+.chat-rooms-bar {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin-bottom: 8px;
+}
+
+.chat-rooms {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;         /* 방이 많으면 옆으로 스크롤 (줄이 길어지지 않게) */
+  padding-bottom: 6px;      /* 스크롤 막대가 버튼을 가리지 않게 */
+  min-width: 0;             /* 이게 없으면 스크롤 대신 화면 밖으로 밀려남 */
+}
+
+.chat-rooms-bar button {
+  flex-shrink: 0;           /* 버튼이 찌그러지지 않게 */
+  margin-right: 0;          /* 간격은 gap으로 */
+  white-space: nowrap;      /* 방 이름을 한 줄로 */
+}
+
+.chat-rooms button {
+  max-width: 12em;          /* 긴 방 이름은 */
+  overflow: hidden;
+  text-overflow: ellipsis;  /* 뒤를 '…'으로 */
+}
+
+.chat-new {                 /* '새 대화': 흰 바탕 + 하늘색 테두리 (지금 방 버튼과 구분) */
+  background: white;
+  color: #0ea5e9;
+  border: 1px solid #0ea5e9;
+}
