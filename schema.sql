@@ -63,3 +63,11 @@ CREATE TABLE IF NOT EXISTS comments (
 );
 -- 한 글의 댓글을 순서대로 빨리 찾기 위한 색인
 CREATE INDEX IF NOT EXISTS comments_post_id_idx ON comments (post_id, id);
+
+-- 좋아요 테이블 (S3: 누가 어떤 글에 좋아요를 눌렀는지, 한 번 누름 = 한 줄)
+CREATE TABLE IF NOT EXISTS post_likes (
+    post_id     INTEGER      NOT NULL REFERENCES posts(id) ON DELETE CASCADE,   -- 글을 지우면 좋아요도 같이 지워짐
+    user_id     INTEGER      NOT NULL REFERENCES users(id) ON DELETE CASCADE,   -- 누른 사람
+    created_at  TIMESTAMP    NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (post_id, user_id)   -- 두 칸을 묶어서 하나의 열쇠로: 같은 사람이 같은 글에 두 번 누를 수 없음
+);
