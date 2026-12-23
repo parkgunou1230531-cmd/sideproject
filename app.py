@@ -283,11 +283,12 @@ def post_detail(post_id):
             """,
             (post_id,),
         ).fetchone()
+        like = like_info(conn, post_id)   # 좋아요 개수, 내가 눌렀는지
 
     if post is None:
         abort(404)
 
-    return render_template("post_detail.html", post=post)
+    return render_template("post_detail.html", post=post, like=like)
 
 
 @app.route("/posts")
@@ -859,6 +860,46 @@ def api_comment_delete(comment_id):
             return jsonify({"error": "내가 쓴 댓글만 지울 수 있습니다."}), 403
         conn.execute("DELETE FROM comments WHERE id = %s", (comment_id,))
     return jsonify({"ok": True})
+
+
+# ---------- 좋아요 API (JavaScript용, S3) ----------
+def like_info(conn, post_id):
+    """글 하나의 좋아요: {"count": 개수, "liked": 내가 눌렀으면 True}"""
+    return conn.execute(
+        """
+        SELECT COUNT(*) AS count,
+               COUNT(*) FILTER (WHERE user_id = %s) > 0 AS liked
+        FROM post_likes WHERE post_id = %s
+        """,
+        (session.get("user_id", 0), post_id),   # 로그인 안 했으면 0 (0번 회원은 없으니 liked는 False)
+    ).fetchone()
+
+
+@app.route("/api/posts/<int:post_id>/like", methods=["PUT", "DELETE"])
+@api_login_required
+def api_post_like(post_id):
+    """PUT = 좋아요, DELETE = 좋아요 취소. 바뀐 개수와 상태를 돌려줌
+    여러 번 보내도 결과가 같음 (두 번 눌러도 1개, 없는 걸 취소해도 에러 아님)"""
+    user_id = session["user_id"]
+    with get_conn() as conn:
+        # FOR KEY SHARE: 저장하는 동안 글이 지워지지 않게 잠깐 붙잡기 (댓글 쓰기와 같은 방법)
+        post = conn.execute(
+            "SELECT 1 FROM posts WHERE id = %s FOR KEY SHARE", (post_id,)
+        ).fetchone()
+        if post is None:
+            return jsonify({"error": POST_NOT_FOUND}), 404
+
+        if request.method == "PUT":
+            # ON CONFLICT DO NOTHING: 이미 눌렀으면(열쇠가 겹치면) 에러 대신 그냥 넘어가기
+            conn.execute(
+                "INSERT INTO post_likes (post_id, user_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                (post_id, user_id),
+            )
+        else:
+            conn.execute(
+                "DELETE FROM post_likes WHERE post_id = %s AND user_id = %s", (post_id, user_id)
+            )
+        return jsonify(like_info(conn, post_id))
 
 
 # ---------- 에러 화면 ----------

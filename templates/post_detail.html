@@ -9,6 +9,17 @@
   </p>
   <hr>
   <p style="white-space: pre-wrap">{{ post.content }}</p>
+
+  <!-- 좋아요: 처음 모양은 여기서, 누른 뒤에는 static/likes.js가 바꿈 -->
+  <p>
+    {% if session.user_id %}
+      <button type="button" id="like-button" data-post-id="{{ post.id }}"
+              class="{{ 'danger' if like.liked else 'secondary' }}"
+              aria-pressed="{{ 'true' if like.liked else 'false' }}">{{ '♥ 좋아요 취소' if like.liked else '♡ 좋아요' }}</button>
+    {% endif %}
+    좋아요 <strong id="like-count">{{ like.count }}</strong>개
+    <span class="field-error" id="like-error" role="alert"></span>
+  </p>
   <hr>
    {% if session.user_id == post.user_id %}
      <a href="/posts/{{ post.id }}/edit" class="btn">수정</a>
@@ -35,5 +46,6 @@
     {% endif %}
   </section>
 
+  <script src="/static/likes.js"></script>
   <script src="/static/comments.js"></script>
 {% endblock %}
