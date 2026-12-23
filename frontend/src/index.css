@@ -302,3 +302,32 @@ textarea {
   margin-right: 0;
   font-size: 14px;
 }
+
+/* S4: 마감일 */
+.due-label {
+  display: block;           /* 할 일 입력칸 아래 줄로 */
+  margin-top: 6px;
+  color: #64748b;
+}
+
+.add-form input[type="date"] {
+  width: auto;              /* 날짜 칸은 60%로 늘리지 않기 */
+}
+
+.todo-due {
+  display: block;           /* 할 일 내용 아래 줄로 */
+  color: #64748b;
+}
+
+.todo-list li.overdue .todo-text,
+.todo-list li.overdue .todo-due {
+  color: #dc2626;           /* 마감일이 지난 할 일은 빨간색 */
+}
+
+.todo-edit {
+  flex-wrap: wrap;          /* 수정할 때: 첫 줄은 내용, 둘째 줄은 날짜 · 저장 · 취소 */
+}
+
+.todo-edit input:not([type="date"]) {
+  flex-basis: 100%;
+}

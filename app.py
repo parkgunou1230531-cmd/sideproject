@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import date, timedelta
 import os
 import re
 import time
@@ -388,6 +388,10 @@ DUPLICATE_SQL = (
     "WHERE user_id = %s AND content = %s AND is_done = FALSE AND id <> %s"
 )
 
+# 화면에 돌려줄 칸들. 마감일은 "2026-12-24" 모양 글자로 (그냥 두면 jsonify가 "Thu, 24 Dec…"로 바꿈)
+TODO_COLUMNS = "id, content, is_done, to_char(due_date, 'YYYY-MM-DD') AS due_date"
+BAD_DUE_DATE = "마감일이 올바른 날짜가 아닙니다."
+
 # 같은 사람의 투두 저장은 한 번에 하나씩 (빠른 연속 클릭으로 중복이 생기지 않게)
 LOCK_SQL = "SELECT pg_advisory_xact_lock(1, %s)"
 
@@ -406,12 +410,22 @@ def clean_content(value):
     return value if 1 <= len(value) <= 200 else None
 
 
+def read_due_date(value):
+    """마감일 검사: "2026-12-24" 같은 글자면 날짜로, 비었으면(None, "") None = 마감일 없음
+    없는 날짜(2월 30일)나 글자가 아닌 값이면 ValueError"""
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str):
+        raise ValueError(BAD_DUE_DATE)
+    return date.fromisoformat(value)   # 없는 날짜면 여기서 ValueError
+
+
 @app.route("/api/todos")
 @api_login_required
 def api_todo_list():
     user_id = session["user_id"]
     status = request.args.get("filter", "all")
-    sql = "SELECT id, content, is_done FROM todos WHERE user_id = %s"
+    sql = f"SELECT {TODO_COLUMNS} FROM todos WHERE user_id = %s"
     if status == "active":
         sql += " AND is_done = FALSE"
     elif status == "done":
@@ -441,6 +455,10 @@ def api_todo_add():
     content = clean_content(data.get("content"))
     if content is None:
         return jsonify({"error": "할 일을 1~200자로 입력해 주세요."}), 400
+    try:
+        due_date = read_due_date(data.get("due_date"))   # 안 보내면 None (마감일 없음)
+    except ValueError:
+        return jsonify({"error": BAD_DUE_DATE}), 400
     user_id = session["user_id"]
 
     with get_conn() as conn:
@@ -448,8 +466,8 @@ def api_todo_add():
         if conn.execute(DUPLICATE_SQL, (user_id, content, 0)).fetchone():
             return jsonify({"error": "이미 같은 할 일이 있습니다."}), 409
         todo = conn.execute(
-            "INSERT INTO todos (user_id, content) VALUES (%s, %s) RETURNING id, content, is_done",
-            (user_id, content),
+            f"INSERT INTO todos (user_id, content, due_date) VALUES (%s, %s, %s) RETURNING {TODO_COLUMNS}",
+            (user_id, content, due_date),
         ).fetchone()
 
     return jsonify({"todo": todo}), 201
@@ -459,14 +477,14 @@ def api_todo_add():
 @api_login_required
 def api_todo_update(todo_id):
     data = read_json()
-    if data is None or ("content" not in data and "is_done" not in data):
+    if data is None or not ("content" in data or "is_done" in data or "due_date" in data):
         return jsonify({"error": "잘못된 요청입니다."}), 400
     user_id = session["user_id"]
 
     with get_conn() as conn:
         conn.execute(LOCK_SQL, (user_id,))
         todo = conn.execute(
-            "SELECT id, content, is_done FROM todos WHERE id = %s AND user_id = %s",
+            "SELECT content, is_done, due_date FROM todos WHERE id = %s AND user_id = %s",
             (todo_id, user_id),
         ).fetchone()
         if todo is None:
@@ -475,6 +493,7 @@ def api_todo_update(todo_id):
         # 바꿀 값만 바꾸고, 안 보낸 값은 원래 값 그대로
         content = todo["content"]
         is_done = todo["is_done"]
+        due_date = todo["due_date"]
         if "content" in data:
             content = clean_content(data["content"])
             if content is None:
@@ -483,15 +502,20 @@ def api_todo_update(todo_id):
             if not isinstance(data["is_done"], bool):
                 return jsonify({"error": "is_done은 true 또는 false여야 합니다."}), 400
             is_done = data["is_done"]
+        if "due_date" in data:
+            try:
+                due_date = read_due_date(data["due_date"])   # 빈칸을 보내면 마감일 지우기
+            except ValueError:
+                return jsonify({"error": BAD_DUE_DATE}), 400
 
         # 결과가 '진행 중'이면 같은 내용이 또 있는지 검사 (체크 해제할 때도!)
         if not is_done and conn.execute(DUPLICATE_SQL, (user_id, content, todo_id)).fetchone():
             return jsonify({"error": "이미 같은 할 일이 있습니다."}), 409
 
         todo = conn.execute(
-            "UPDATE todos SET content = %s, is_done = %s WHERE id = %s AND user_id = %s "
-            "RETURNING id, content, is_done",
-            (content, is_done, todo_id, user_id),
+            "UPDATE todos SET content = %s, is_done = %s, due_date = %s WHERE id = %s AND user_id = %s "
+            f"RETURNING {TODO_COLUMNS}",
+            (content, is_done, due_date, todo_id, user_id),
         ).fetchone()
 
     return jsonify({"todo": todo})

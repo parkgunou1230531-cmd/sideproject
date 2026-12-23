@@ -26,6 +26,28 @@ const EMPTY_MESSAGES = {
   done: '완료한 할 일이 없습니다.',
 }
 
+const MAX_DATE = '9999-12-31'   // 날짜 칸에서 연도를 4자리까지만 쓰게
+
+// 오늘 날짜를 '2026-12-23' 모양으로 (날짜 칸의 값과 같은 모양이라 바로 비교할 수 있음)
+function todayText() {
+  const now = new Date()
+  const month = String(now.getMonth() + 1).padStart(2, '0')   // getMonth()는 0부터 시작 (12월 = 11)
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${now.getFullYear()}-${month}-${day}`
+}
+
+// 마감일이 지났는지: 안 끝냈고, 마감일이 오늘보다 앞이면 true (오늘까지는 아직 안 지남)
+function isOverdue(todo) {
+  return !todo.is_done && todo.due_date !== null && todo.due_date < todayText()
+}
+
+// 마감일 옆에 붙이는 말 (색을 구분하기 어려운 사람도 알 수 있게 글자로도)
+function dueNote(todo) {
+  if (todo.is_done) return ''
+  if (isOverdue(todo)) return ' · 지났어요'
+  return todo.due_date === todayText() ? ' · 오늘까지' : ''
+}
+
 // 할 일 글자 검사 (추가·수정이 같이 씀). 괜찮으면 '', 아니면 안내 문구
 function checkContent(content) {
   if (content === '') return '할 일을 입력해 주세요.'
@@ -38,6 +60,7 @@ function checkContent(content) {
 // props: 부모(App)가 넘겨준 값. onAdd = "추가는 이 함수로 해 줘"
 function AddForm({ onAdd }) {
   const [text, setText] = useState('')
+  const [due, setDue] = useState('')             // 마감일 ('' = 없음, 아니면 '2026-12-24')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(0)       // 지금 저장 중인 할 일 개수 (0이면 저장 중인 것 없음)
   const inputRef = useRef(null)                  // 입력칸을 직접 가리키는 손가락 (focus 하려고)
@@ -55,13 +78,17 @@ function AddForm({ onAdd }) {
     setError('')
     setSaving((n) => n + 1)
     setText('')                            // 바로 비우기 → 저장을 기다리는 동안 다음 할 일을 쓰고 바로 Enter 가능
-    const message = await onAdd(content)   // 성공이면 '', 실패면 안내 문구
+    setDue('')
+    const message = await onAdd(content, due)   // 성공이면 '', 실패면 안내 문구
     setSaving((n) => n - 1)
     if (message !== '') {
       // 실패: 안내 문구 + 쓴 글 돌려놓기 (그사이 새로 쓴 글이 있으면 그걸 지키기)
       // (성공했을 때는 안내 문구를 건드리지 않음 → 동시에 보낸 다른 할 일의 실패 문구가 안 지워짐)
       setError(message)
-      setText((current) => (current === '' ? content : current))
+      if (inputRef.current?.value === '') {
+        setText(content)
+        setDue(due)
+      }
     }
     inputRef.current?.focus()              // 바로 이어서 입력할 수 있게 (?. = 화면에서 사라졌으면 건너뛰기)
   }
@@ -75,6 +102,10 @@ function AddForm({ onAdd }) {
         placeholder="할 일을 입력하세요"
       />
       <button type="submit">추가</button>
+      <label className="due-label">
+        마감일 (선택){' '}
+        <input type="date" max={MAX_DATE} value={due} onChange={(event) => setDue(event.target.value)} />
+      </label>
       {error && <p className="error">{error}</p>}
     </form>
   )
@@ -85,6 +116,7 @@ function TodoItem({ todo, onToggle, onDelete, onEdit }) {
   const [busy, setBusy] = useState(false)       // 이 줄만의 "저장 중" 표시 (다른 줄은 그대로 누를 수 있음)
   const [editing, setEditing] = useState(false) // 수정 칸을 보여 주는 중인지
   const [draft, setDraft] = useState('')        // 수정 칸에 쓰고 있는 글
+  const [draftDue, setDraftDue] = useState('')  // 수정 칸에서 고른 마감일 ('' = 없음)
   const [editError, setEditError] = useState('') // 수정 칸 아래 안내 문구 (이 줄에만 보임)
 
   async function run(action) {
@@ -100,6 +132,7 @@ function TodoItem({ todo, onToggle, onDelete, onEdit }) {
 
   function startEdit() {
     setDraft(todo.content)   // 지금 내용을 채워서 시작
+    setDraftDue(todo.due_date ?? '')   // ?? = 마감일이 없으면(null) 빈칸
     setEditError('')
     setEditing(true)
   }
@@ -113,12 +146,12 @@ function TodoItem({ todo, onToggle, onDelete, onEdit }) {
       setEditError(problem)
       return
     }
-    if (content === todo.content) {           // 바뀐 게 없으면 서버에 안 보내고 닫기
+    if (content === todo.content && draftDue === (todo.due_date ?? '')) {   // 바뀐 게 없으면 서버에 안 보내고 닫기
       setEditing(false)
       return
     }
     setBusy(true)
-    const message = await onEdit(todo, content)   // 성공이면 '', 실패면 안내 문구
+    const message = await onEdit(todo, content, draftDue)   // 성공이면 '', 실패면 안내 문구
     setBusy(false)
     if (message === '') setEditing(false)     // 성공: 원래 모양으로
     else setEditError(message)                // 실패: 수정 칸과 쓴 글 그대로 + 이 줄에 안내
@@ -139,6 +172,13 @@ function TodoItem({ todo, onToggle, onDelete, onEdit }) {
               if (event.key === 'Escape' && !event.nativeEvent.isComposing) setEditing(false)
             }}
           />
+          <input
+            type="date"
+            aria-label="마감일 수정"
+            max={MAX_DATE}
+            value={draftDue}
+            onChange={(event) => setDraftDue(event.target.value)}
+          />
           <button type="submit" disabled={busy}>저장</button>
           <button type="button" className="secondary" disabled={busy} onClick={() => setEditing(false)}>
             취소
@@ -150,7 +190,7 @@ function TodoItem({ todo, onToggle, onDelete, onEdit }) {
   }
 
   return (
-    <li className={todo.is_done ? 'done' : ''}>
+    <li className={todo.is_done ? 'done' : isOverdue(todo) ? 'overdue' : ''}>
       {/* checked를 state(todo.is_done)에 묶음 → 서버가 성공해야만 체크 모양이 바뀜 */}
       {/* aria-label: 화면 읽기 프로그램이 "운동하기 완료"처럼 어떤 할 일인지 읽어 줌 */}
       <input
@@ -160,7 +200,10 @@ function TodoItem({ todo, onToggle, onDelete, onEdit }) {
         disabled={busy}
         onChange={() => run(onToggle)}
       />
-      <span className="todo-text">{todo.content}</span>
+      <span className="todo-text">
+        {todo.content}
+        {todo.due_date && <small className="todo-due">마감일 {todo.due_date}{dueNote(todo)}</small>}
+      </span>
       <button className="secondary" aria-label={`${todo.content} 수정`} disabled={busy} onClick={startEdit}>
         수정
       </button>
@@ -229,9 +272,9 @@ export default function TodoPage() {
   }, [])
 
   // 추가: 성공하면 서버가 돌려준 새 할 일을 목록 끝에 붙이기
-  async function addTodo(content) {
+  async function addTodo(content, dueDate) {
     try {
-      const { status, ok, data } = await send('POST', '/api/todos', { content })
+      const { status, ok, data } = await send('POST', '/api/todos', { content, due_date: dueDate })
       if (status === 401) {
         setStatus('login')
         return ''
@@ -272,10 +315,10 @@ export default function TodoPage() {
   }
 
   // 수정: 성공하면 '' (수정 칸 닫기), 실패하면 안내 문구 (수정 칸 그대로)
-  async function editTodo(todo, content) {
+  async function editTodo(todo, content, dueDate) {
     setListError('')
     try {
-      const { status, ok, data } = await send('PATCH', `/api/todos/${todo.id}`, { content })
+      const { status, ok, data } = await send('PATCH', `/api/todos/${todo.id}`, { content, due_date: dueDate })
       if (status === 401) {
         setStatus('login')
         return ''
