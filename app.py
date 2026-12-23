@@ -389,7 +389,7 @@ DUPLICATE_SQL = (
 )
 
 # 화면에 돌려줄 칸들. 마감일은 "2026-12-24" 모양 글자로 (그냥 두면 jsonify가 "Thu, 24 Dec…"로 바꿈)
-TODO_COLUMNS = "id, content, is_done, to_char(due_date, 'YYYY-MM-DD') AS due_date"
+TODO_COLUMNS = "id, content, is_done, to_char(due_date, 'YYYY-MM-DD') AS due_date, sort_order"
 BAD_DUE_DATE = "마감일이 올바른 날짜가 아닙니다."
 
 # 같은 사람의 투두 저장은 한 번에 하나씩 (빠른 연속 클릭으로 중복이 생기지 않게)
@@ -430,7 +430,7 @@ def api_todo_list():
         sql += " AND is_done = FALSE"
     elif status == "done":
         sql += " AND is_done = TRUE"
-    sql += " ORDER BY id"
+    sql += " ORDER BY sort_order, id"   # 내가 정한 순서, 숫자가 같으면 만든 순서
 
     with get_conn() as conn:
         todos = conn.execute(sql, (user_id,)).fetchall()
@@ -465,9 +465,12 @@ def api_todo_add():
         conn.execute(LOCK_SQL, (user_id,))
         if conn.execute(DUPLICATE_SQL, (user_id, content, 0)).fetchone():
             return jsonify({"error": "이미 같은 할 일이 있습니다."}), 409
+        # 순서는 내 할 일 중 가장 큰 숫자 + 1 → 새 할 일은 맨 아래로 (하나도 없으면 1)
         todo = conn.execute(
-            f"INSERT INTO todos (user_id, content, due_date) VALUES (%s, %s, %s) RETURNING {TODO_COLUMNS}",
-            (user_id, content, due_date),
+            "INSERT INTO todos (user_id, content, due_date, sort_order) VALUES (%s, %s, %s, "
+            "(SELECT COALESCE(MAX(sort_order), 0) + 1 FROM todos WHERE user_id = %s)) "
+            f"RETURNING {TODO_COLUMNS}",
+            (user_id, content, due_date, user_id),
         ).fetchone()
 
     return jsonify({"todo": todo}), 201
@@ -545,6 +548,40 @@ def api_todo_delete_done():
             (session["user_id"],),
         ).fetchall()
     return jsonify({"deleted": [row["id"] for row in rows]})
+
+
+@app.route("/api/todos/order", methods=["PUT"])
+@api_login_required
+def api_todo_order():
+    """순서 바꾸기. {"ids": [3, 1, 2]} = 3번이 맨 위. 저장한 순서를 돌려줌"""
+    data = read_json()
+    ids = data.get("ids") if data else None
+    # type(i) is int: 숫자만 (True도 파이썬에서는 숫자 취급이라 type으로 정확히 검사)
+    if not isinstance(ids, list) or not all(type(i) is int for i in ids):
+        return jsonify({"error": "잘못된 요청입니다."}), 400
+    user_id = session["user_id"]
+
+    with get_conn() as conn:
+        conn.execute(LOCK_SQL, (user_id,))
+        rows = conn.execute(
+            "SELECT id FROM todos WHERE user_id = %s ORDER BY sort_order, id", (user_id,)
+        ).fetchall()
+        mine = [row["id"] for row in rows]
+        mine_set, sent = set(mine), set(ids)
+        # 남의 것·지워진 번호는 빼고, 안 보낸 내 할 일(다른 창에서 추가한 것)은 뒤에 그대로 붙이기
+        # dict.fromkeys: 같은 번호가 두 번 오면 하나만 (순서는 유지)
+        new_order = [i for i in dict.fromkeys(ids) if i in mine_set]
+        new_order += [i for i in mine if i not in sent]
+        # 번호 목록을 1, 2, 3…과 짝지어서 한 번에 저장
+        conn.execute(
+            """
+            UPDATE todos SET sort_order = o.n
+            FROM unnest(%s::int[]) WITH ORDINALITY AS o(id, n)
+            WHERE todos.id = o.id AND todos.user_id = %s
+            """,
+            (new_order, user_id),
+        )
+    return jsonify({"ids": new_order})
 
 
 # ---------- 챗봇 API (JavaScript용) ----------
@@ -720,7 +757,8 @@ def send_chat(room_id):
         todos = None
         if wants_todos(content):
             todos = conn.execute(
-                "SELECT content FROM todos WHERE user_id = %s AND is_done = FALSE ORDER BY id LIMIT %s",
+                "SELECT content FROM todos WHERE user_id = %s AND is_done = FALSE "
+                "ORDER BY sort_order, id LIMIT %s",
                 (user_id, CHAT_TODOS),
             ).fetchall()
 

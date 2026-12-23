@@ -331,3 +331,23 @@ textarea {
 .todo-edit input:not([type="date"]) {
   flex-basis: 100%;
 }
+
+/* S5: 드래그로 순서 바꾸기 */
+.drag-handle {
+  background: none;
+  color: #94a3b8;
+  padding: 4px;
+  margin-right: 0;
+  cursor: grab;             /* 손 모양: 잡을 수 있다는 뜻 */
+  touch-action: none;       /* 휴대폰에서 손잡이를 끌 때 화면이 스크롤되지 않게 */
+  user-select: none;
+}
+
+.todo-list li.dragging {
+  border-color: #0ea5e9;    /* 끌고 있는 줄 표시 */
+  background: #e0f2fe;
+}
+
+.todo-list:has(.dragging) {
+  user-select: none;        /* 끄는 동안 글자가 파랗게 선택되지 않게 */
+}
