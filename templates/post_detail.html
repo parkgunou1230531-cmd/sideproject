@@ -19,4 +19,21 @@
     |
   {% endif %}
   <a href="/posts">목록으로</a>
+
+  <!-- 댓글: 틀만 있고, 목록·개수는 static/comments.js가 채움 -->
+  <section class="comments" id="comments" data-post-id="{{ post.id }}">
+    <h2>댓글 <span id="comment-count">-</span>개</h2>
+    <ul class="comment-list" id="comment-list"></ul>
+    <p class="field-error" id="comment-error" role="alert"></p>
+    {% if session.user_id %}
+      <form class="comment-form" id="comment-form">
+        <textarea rows="3" aria-label="댓글" placeholder="댓글을 입력하세요 (500자까지)"></textarea>
+        <button type="submit">댓글 쓰기</button>
+      </form>
+    {% else %}
+      <p><a href="/login">로그인</a>하면 댓글을 쓸 수 있어요.</p>
+    {% endif %}
+  </section>
+
+  <script src="/static/comments.js"></script>
 {% endblock %}
