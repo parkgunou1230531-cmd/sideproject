@@ -8,7 +8,7 @@ import psycopg
 from flask import Flask, abort, jsonify, redirect, render_template, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from chatbot import ai_enabled, ai_reply, rule_reply
+from chatbot import ai_enabled, ai_reply, rule_reply, wants_posts, wants_todos
 from db import get_conn
 
 app = Flask(__name__)
@@ -514,6 +514,8 @@ def api_todo_delete(todo_id):
 
 CHAT_MAX_LENGTH = 500   # 사용자 메시지 최대 글자 수
 CHAT_HISTORY = 100      # 화면에 불러오는 최근 대화 수
+CHAT_TODOS = 10         # 봇이 한 번에 알려 주는 할 일 수 (더 있으면 '외 N개')
+CHAT_POSTS = 3          # 봇이 알려 주는 게시판 최신 글 수
 AI_CONTEXT = 20         # AI에게 같이 보내는 최근 대화 수 (앞의 말을 기억하게, 너무 많으면 느리고 비쌈)
 CHAT_PER_MINUTE = 10    # 한 사람이 1분에 보낼 수 있는 메시지 수 (AI 무료 한도·요금 아끼기)
 ROOM_TITLE_LENGTH = 30  # 방 이름 = 첫 메시지의 앞 30자
@@ -677,17 +679,39 @@ def send_chat(room_id):
             (user_id,),
         ).fetchone()
 
+        # "내 할 일 알려줘": 안 끝낸 내 할 일 읽기 (물어봤을 때만, 아니면 None)
+        todos = None
+        if wants_todos(content):
+            todos = conn.execute(
+                "SELECT content FROM todos WHERE user_id = %s AND is_done = FALSE ORDER BY id LIMIT %s",
+                (user_id, CHAT_TODOS),
+            ).fetchall()
+
+        # "최근 게시글 알려줘": 게시판 최신 글 읽기 (물어봤을 때만, 아니면 None)
+        posts = None
+        if wants_posts(content):
+            posts = conn.execute(
+                """
+                SELECT posts.title, posts.created_at, users.nickname
+                FROM posts JOIN users ON posts.user_id = users.id
+                ORDER BY posts.id DESC LIMIT %s
+                """,
+                (CHAT_POSTS,),
+            ).fetchall()
+
         # AI가 앞의 말을 기억하게 이 방의 최근 대화 (다른 방 이야기는 섞지 않기)
         history = recent_messages(conn, room_id, AI_CONTEXT)
 
     # AI를 기다리는 몇 초 동안 DB 연결을 붙잡고 있지 않게, with 블록 밖에서 물어보기
     if ai_enabled():
-        reply = ai_reply(history + [{"role": "user", "content": content}], session["nickname"], todo_counts)
+        reply = ai_reply(
+            history + [{"role": "user", "content": content}], session["nickname"], todo_counts, todos, posts
+        )
         if reply is None:
             # 실패하면 아무것도 저장하지 않음 → 화면에는 안내 문구, 쓴 글은 입력칸에 남음
             return jsonify({"error": AI_FAILED}), 503
     else:
-        reply = rule_reply(content, session["nickname"], todo_counts)   # 키가 없으면 규칙 봇
+        reply = rule_reply(content, session["nickname"], todo_counts, todos, posts)   # 키가 없으면 규칙 봇
 
     with get_conn() as conn:
         # with 블록 안이라 이름 짓기·메시지 저장이 전부 되거나 전부 안 됨
