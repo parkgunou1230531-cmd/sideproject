@@ -28,6 +28,9 @@ CREATE TABLE IF NOT EXISTS todos (
     is_done     BOOLEAN      NOT NULL DEFAULT FALSE,
     created_at  TIMESTAMP    NOT NULL DEFAULT NOW()
 );
+-- 마감일 칸 추가 (S4): 이미 있는 표는 CREATE TABLE로 안 바뀌어서 ALTER TABLE로 칸만 더함
+-- DATE = 날짜만(시간 없음). NOT NULL을 안 붙여서 비워 둘 수 있음 (비어 있으면 '마감일 없음')
+ALTER TABLE todos ADD COLUMN IF NOT EXISTS due_date DATE;
 
 -- 챗봇 대화방 테이블 (한 사람이 방을 여러 개 만들 수 있음)
 CREATE TABLE IF NOT EXISTS chat_rooms (
