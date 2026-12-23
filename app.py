@@ -250,11 +250,25 @@ def post_new():
             errors["content"] = "내용을 입력해 주세요."
 
         if not errors:
+            user_id = session["user_id"]
             with get_conn() as conn:
+                # 저장 버튼을 두 번 눌러도 글은 하나만: 같은 사람의 글 저장은 한 번에 하나씩 하고,
+                # 1분 안에 똑같은 글을 이미 저장했으면 새로 만들지 않고 그 글로 보내기
+                conn.execute("SELECT pg_advisory_xact_lock(3, %s)", (user_id,))
                 post = conn.execute(
-                    "INSERT INTO posts (user_id, title, content) VALUES (%s, %s, %s) RETURNING id",
-                    (session["user_id"], title, content),
+                    """
+                    SELECT id FROM posts
+                    WHERE user_id = %s AND title = %s AND content = %s
+                      AND created_at > NOW() - INTERVAL '1 minute'
+                    ORDER BY id LIMIT 1
+                    """,
+                    (user_id, title, content),
                 ).fetchone()
+                if post is None:
+                    post = conn.execute(
+                        "INSERT INTO posts (user_id, title, content) VALUES (%s, %s, %s) RETURNING id",
+                        (user_id, title, content),
+                    ).fetchone()
             return redirect(f"/posts/{post['id']}")
 
     return render_template("post_form.html", errors=errors, form=form)

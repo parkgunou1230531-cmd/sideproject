@@ -3,7 +3,7 @@
 {% block content %}
   <h1>{{ heading or "글쓰기" }}</h1>
 
-  <form method="post">
+  <form method="post" id="post-form">
     <p>
       <label>제목</label><br>
       <input type="text" name="title" value="{{ form.title }}" size="60" maxlength="100">
@@ -14,6 +14,8 @@
       <textarea name="content" rows="10" cols="60">{{ form.content }}</textarea>
       {% if errors.content %}<br><span style="color:red">{{ errors.content }}</span>{% endif %}
     </p>
-    <button type="submit">저장</button>
+    <button type="submit" id="save-button">저장</button>
   </form>
+
+  <script src="/static/post_form.js"></script>
 {% endblock %}
