@@ -1,4 +1,4 @@
-// 할 일 화면: 추가 · 체크 · 수정 · 삭제 · 필터 (Flask의 /api/todos 사용)
+// 할 일 화면: 추가 · 체크 · 수정 · 삭제 · 완료 모두 삭제 · 필터 (Flask의 /api/todos 사용)
 // (R3까지 App.jsx에 있던 코드를 이 파일로 옮김)
 import { useEffect, useRef, useState } from 'react'
 import { send } from './api.js'
@@ -176,6 +176,7 @@ export default function TodoPage() {
   const [todos, setTodos] = useState([])
   const [status, setStatus] = useState('loading')   // loading / ok / login / error
   const [listError, setListError] = useState('')
+  const [clearing, setClearing] = useState(false)   // '완료 모두 삭제' 하는 중
   const [filter, setFilter] = useState(filterFromUrl)   // 처음 값은 주소에서 읽기
 
   // 개수는 state로 따로 안 두고 todos에서 바로 계산 (항상 목록과 딱 맞음)
@@ -311,6 +312,29 @@ export default function TodoPage() {
     }
   }
 
+  // 완료 모두 삭제: 서버가 지웠다고 알려 준 번호들만 목록에서 빼기
+  async function deleteDone() {
+    if (!confirm(`완료한 할 일 ${done}개를 모두 삭제할까요?\n삭제하면 되돌릴 수 없어요.`)) return
+    setListError('')
+    setClearing(true)
+    try {
+      const { status, ok, data } = await send('DELETE', '/api/todos/done')
+      if (status === 401) {
+        setStatus('login')
+        return
+      }
+      if (!ok) {
+        setListError(data.error ?? SAVE_FAILED)
+        return
+      }
+      setTodos((prev) => prev.filter((t) => !data.deleted.includes(t.id)))
+    } catch {
+      setListError(SAVE_FAILED)
+    } finally {
+      setClearing(false)                    // 성공이든 실패든 버튼 다시 풀기
+    }
+  }
+
   if (status === 'loading') {
     return <main><h1>할 일 목록</h1><p>불러오는 중…</p></main>
   }
@@ -344,6 +368,14 @@ export default function TodoPage() {
           </button>
         ))}
       </div>
+      {/* 완료한 할 일이 있을 때만. '진행 중' 필터에서는 지울 것이 안 보이니 숨김 */}
+      {done > 0 && filter !== 'active' && (
+        <p>
+          <button className="danger" disabled={clearing} onClick={deleteDone}>
+            {clearing ? '삭제하는 중…' : `완료 ${done}개 모두 삭제`}
+          </button>
+        </p>
+      )}
       {listError && <p className="error">{listError}</p>}
       {visibleTodos.length === 0 ? (
         <p className="hint">{todos.length === 0 ? EMPTY_MESSAGES.all : EMPTY_MESSAGES[filter]}</p>

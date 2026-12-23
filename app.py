@@ -510,6 +510,18 @@ def api_todo_delete(todo_id):
     return jsonify({"ok": True})
 
 
+@app.route("/api/todos/done", methods=["DELETE"])
+@api_login_required
+def api_todo_delete_done():
+    """완료한 내 할 일 한꺼번에 지우기. 지운 번호들을 돌려줌 (화면이 그 줄들만 빼게)"""
+    with get_conn() as conn:
+        rows = conn.execute(
+            "DELETE FROM todos WHERE user_id = %s AND is_done = TRUE RETURNING id",
+            (session["user_id"],),
+        ).fetchall()
+    return jsonify({"deleted": [row["id"] for row in rows]})
+
+
 # ---------- 챗봇 API (JavaScript용) ----------
 
 CHAT_MAX_LENGTH = 500   # 사용자 메시지 최대 글자 수
